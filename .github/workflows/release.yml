@@ -46,7 +46,7 @@ jobs:
     steps:
       - name: Checkout
         # v4
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       # The installer's filename and version come from package.json, not from
       # the tag. A tag that disagrees with it (v.1.0.5 once shipped a
