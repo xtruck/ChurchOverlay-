@@ -1236,3 +1236,28 @@ test("GroqProvider: if overlap deduplication consumes the entire next chunk, no 
 
   assert.deepEqual(results.map((r) => r.text), ["Lisons ensemble Jean chapitre trois"])
 })
+
+test("GroqProvider (section 142.2): fuzzy seam deduplication absorbs punctuation and single-char inflection jitter across up to 8 words", async () => {
+  const responses = [
+    "Nous lisons dans les chapitres trois,",
+    "les chapitre trois verset seize aujourd'hui",
+  ]
+  let idx = 0
+  const provider = new GroqProvider({
+    apiKey: "test-key",
+    chunkDurationMs: 20_000,
+    fetchImpl: fakeFetch(() => jsonResponse({ text: responses[idx++] ?? "" })),
+  })
+  const results: TranscriptResult[] = []
+  provider.onTranscript((r) => results.push(r))
+
+  await provider.start()
+  for (let i = 0; i < 8; i++) await provider.sendAudio(oneSecondFrame(i))
+  await provider.sendAudio(oneSecondFrame(8))
+  await provider.stop()
+
+  assert.deepEqual(results.map((r) => r.text), [
+    "Nous lisons dans les chapitres trois,",
+    "verset seize aujourd'hui",
+  ])
+})

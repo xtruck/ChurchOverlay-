@@ -3,6 +3,7 @@ import { WebSocket } from "ws"
 import type { AsrProvider, AudioFrame, TranscriptResult } from "../../../packages/contracts"
 import { generateUlid } from "../../../packages/shared/ulid"
 import { biblicalVocabularyFor, plannedBookTerms } from "./biblical-vocabulary"
+import { normalizeChurchGlossary } from "./church-glossary"
 
 const DEFAULT_MODEL = "nova-2"
 /**
@@ -87,6 +88,7 @@ export class DeepgramProvider implements AsrProvider {
   private errorCallback: ((error: Error) => void) | null = null
   private currentVerseRef: string | null = null
   private plannedBookIds: readonly string[] = []
+  private glossaryTerms: readonly string[] = []
 
   constructor(options: DeepgramProviderOptions) {
     if (!options.apiKey.trim()) throw new Error("DeepgramProvider requires an apiKey")
@@ -131,6 +133,11 @@ export class DeepgramProvider implements AsrProvider {
     this.plannedBookIds = bookIds
   }
 
+  /** ARCHITECTURE.md section 142.3: church-specific terms boosted on next start(). */
+  setGlossaryTerms(terms: readonly string[]): void {
+    this.glossaryTerms = normalizeChurchGlossary(terms)
+  }
+
   /** The exact streaming URL start() opens. Contains no secret — the key travels in a header. */
   buildUrl(): string {
     const multi = this.language === "multi"
@@ -158,6 +165,14 @@ export class DeepgramProvider implements AsrProvider {
       if (count >= MAX_PLANNED_BOOK_TERMS) break
       appendTerm(term)
       count++
+    }
+    const maxGlossary = 20
+    let glossaryCount = 0
+    for (const term of this.glossaryTerms) {
+      if (glossaryCount >= maxGlossary) break
+      if (planned.has(term)) continue
+      appendTerm(term)
+      glossaryCount++
     }
     return `${this.url}?${query.toString()}`
   }

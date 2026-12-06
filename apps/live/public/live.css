@@ -399,6 +399,42 @@ body[data-conn="offline"] .live-status { color: var(--warn); }
   text-align: center;
 }
 
+/* ---------- Live Captions (section 142.4) ---------- */
+.captions-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.captions-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card, 14px);
+  padding: 14px 16px;
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.captions-box.hidden {
+  display: none;
+}
+
+.captions-sealed p {
+  margin: 0 0 6px;
+}
+
+.captions-tail {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.captions-tail .tail-unstable {
+  opacity: 0.6;
+}
+
 /* ---------- Toast ---------- */
 .toast {
   position: fixed;

@@ -220,3 +220,16 @@ All use fake completers; nothing here calls the real Anthropic API (see "Not aut
 | Hall Screen 2nd-monitor display selection (external preference, explicit `displayId`, primary fallback) and summary formatting | `hall-screen.test.ts` |
 | Service summary print HTML escaping (XSS-safe) and pure-Node `.docx` extraction (stored & deflate ZIP, XML entities, zip-bomb / malformed / encrypted rejection) | `summary-document.test.ts` |
 | EN/FR key parity, placeholder parity, and HTML/JS usage for all new dashboard strings | `i18n.test.ts` |
+
+### Production Hardening & Competitor-Inspired Upgrades (ARCHITECTURE.md section 142)
+
+| Behavior | Covered by |
+|---|---|
+| Reading Mode Auto-Follow: chapter lock, `>= 40%` content-word overlap, +2 lookahead, 3-min idle disarm, clear reset, finals-only enforcement | `reading-mode.test.ts`, `app-core.test.ts` |
+| ASR Stall Watchdog (mic-stalled & asr-stalled once per burst, clears on recovery) and 8-word fuzzy seam deduplication | `stall-watchdog.test.ts`, `groq-provider.test.ts` |
+| Church domain glossary normalization/bounds + Deepgram keyterm injection, pre-service health check, time-range sanitized log export (`scrubSecrets` + 2 MiB cap) | `church-glossary.test.ts`, `deepgram-provider.test.ts`, `health-check.test.ts`, `log-export.test.ts` |
+| Stability-gated live cue ledger and pure-TS ISO 18004 QR SVG generator (finder patterns, capacity cap, zero script) | `cue-ledger.test.ts`, `qr-svg.test.ts` |
+| Instant offline BM25 keyword search (sync + `buildAsync`) and offline local cosine-similarity vector proposer (paraphrases, cooldowns, suggestion-only) | `bible-search-index.test.ts`, `offline-vector-proposer.test.ts`, `app-core.test.ts` |
+| Multi-format Bible importer (Zefania, OSIS, OpenSong XML, FreeShow JSON, XXE rejection, `KnownValidVerseIndex` validation) and atomic `CustomBibleStore` | `bible-importer.test.ts`, `custom-bible-source.test.ts` |
+| Loopback (`127.0.0.1`) OSC UDP + token-authenticated HTTP external control (whitelist, 401/404 handling) and GitHub release update checker (SemVer + URL allowlist) | `external-control.test.ts`, `update-checker.test.ts`, `config-store.test.ts` |
+| Automated overlay & live browser-script output regression (`?bg=black`, safe CSS `.vc-hl` highlighting with XSS payload, live captions, read-only guarantee) | `output-regression.test.ts` |

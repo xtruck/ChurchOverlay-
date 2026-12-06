@@ -332,3 +332,11 @@ test("DeepgramProvider: an explicit endpointing wins over the multi default, and
   assert.equal(french.searchParams.get("model"), "nova-2")
   assert.equal(french.searchParams.get("endpointing"), "300")
 })
+
+test("DeepgramProvider (section 142.3): appends bounded church glossary terms to connection query", () => {
+  const provider = new DeepgramProvider({ apiKey: "k", language: "multi" })
+  provider.setGlossaryTerms(["Pasteur Samuel", "Sanctification", "Pasteur Samuel"])
+  const keyterms = new URL(provider.buildUrl()).searchParams.getAll("keyterm")
+  assert.ok(keyterms.includes("Pasteur Samuel"))
+  assert.ok(keyterms.includes("Sanctification"))
+})

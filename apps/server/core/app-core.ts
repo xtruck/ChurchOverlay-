@@ -78,6 +78,9 @@ import { AudioFrameSequenceTracker } from "../audio/audio-frame-sequence"
 import { AdaptiveGain } from "../audio/adaptive-gain"
 import { MicHealthMonitor } from "../audio/mic-health"
 import type { QuoteMatcher } from "../detector/quote-matcher"
+import type { ReadingModeTracker } from "../detector/reading-mode"
+import type { OfflineVectorProposer } from "../detector/offline-vector-proposer"
+import { AsrStallWatchdog } from "../asr/stall-watchdog"
 import type { OverlayStyle, OverlayStyleSettings } from "../../../packages/contracts/overlay-style"
 import { normalizeOverlayStyleSettings, resolveOverlayStyle, seedOverlayStyle } from "../overlay/overlay-style"
 
@@ -149,6 +152,13 @@ export type StartAppCoreOptions = {
    * automatically — a preacher quoting is not always asking for a display.
    */
   readonly quoteMatcher?: Pick<QuoteMatcher, "match">
+  /** ARCHITECTURE.md section 142.1: deterministic chapter reading-mode auto-follow (default OFF). */
+  readonly readingModeTracker?: ReadingModeTracker
+  readonly readingModeEnabled?: boolean
+  readonly readingModeAutoShow?: boolean
+  /** ARCHITECTURE.md section 142.5: offline local vector proposer (default OFF, suggestion-only). */
+  readonly offlineVectorProposer?: Pick<OfflineVectorProposer, "propose">
+  readonly offlineVectorEnabled?: boolean
   /** Called when the operator toggles auto-gain, so the host can persist it. */
   readonly onAutoGainChanged?: (enabled: boolean) => void
   /**
@@ -400,6 +410,21 @@ export type AppCoreHandle = {
   getSavedRundown(): Rundown | null
   /** ARCHITECTURE.md section 141.1: true while mic capture/ASR is active (used by close guard). */
   isMicRunning(): boolean
+  /** ARCHITECTURE.md sections 142.1 & 142.5 live toggles. */
+  setReadingMode(enabled: boolean, autoShow?: boolean): void
+  setOfflineVectorEnabled(enabled: boolean): void
+  /** ARCHITECTURE.md section 142.7: narrow handlers for loopback Stream Deck / Companion control. */
+  readonly externalControlHandlers: {
+    clearVerse: () => void
+    nextVerse: () => Promise<void>
+    prevVerse: () => Promise<void>
+    showVerse: (reference: string) => Promise<void>
+    nextScene: () => Promise<void>
+    prevScene: () => Promise<void>
+    startMic: () => Promise<void>
+    stopMic: () => Promise<void>
+    getStatus: () => Record<string, unknown>
+  }
   stop(): Promise<void>
 }
 
@@ -793,6 +818,32 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     )
   }
 
+  // ARCHITECTURE.md section 142.1, 142.2 & 142.5: Reading Mode, Offline Vector Proposer, ASR Stall Watchdog.
+  let readingModeEnabled = options.readingModeEnabled ?? false
+  let readingModeAutoShow = options.readingModeAutoShow ?? false
+  let offlineVectorEnabled = options.offlineVectorEnabled ?? false
+  let stallCheckTimer: ReturnType<typeof setInterval> | null = null
+  const stallWatchdog = new AsrStallWatchdog({
+    onStall: (event) => {
+      logger.warn({
+        component: "asr",
+        event: "asr.stall-detected",
+        metadata: { kind: event.kind, stalledForMs: event.stalledForMs },
+      })
+      broadcastAsrStatus({
+        asrHealth: currentAsrHealth(),
+        error:
+          event.kind === "mic-stalled"
+            ? "Audio input stalled — check microphone connection"
+            : "Transcription stalled — waiting for ASR response",
+      })
+    },
+    onRecover: (kind) => {
+      logger.info({ component: "asr", event: "asr.stall-recovered", metadata: { kind } })
+      broadcastAsrStatus({ asrHealth: currentAsrHealth() })
+    },
+  })
+
   function showVerse(verse: Verse, trigger: VerseTrigger, correlationId?: string, highlight?: string): void {
     // The operator (override, navigation, rundown) took control: whatever is
     // detected next is intentional, never an interpreter's echo.
@@ -800,6 +851,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     // Whatever was waiting for approval has now been dealt with (shown, overridden, rundown).
     suggestionArbiter.clearDetectedWaiting()
     currentVersePosition = verse.reference
+    options.readingModeTracker?.lock(verse.reference)
     announcedChapter = null
     // TASK B: Update ASR prompt with current verse reference for dynamic context
     const refStr = `${verse.reference.book} ${verse.reference.chapter}:${verse.reference.verse}`
@@ -854,6 +906,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
 
   function clearVerse(correlationId?: string): void {
     currentVersePosition = null
+    options.readingModeTracker?.clear()
     announcedChapter = null
     lastShownVerse = null
     // TASK B: Clear ASR prompt context when verse is cleared
@@ -1545,6 +1598,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     // detected" complaint can see whether frames were even reaching ASR.
     const wasCalibrating = silenceGate.isCalibrating()
     const { forwarded, utteranceEnded, rms } = silenceGate.process(frame)
+    stallWatchdog.noteAudioFrame(forwarded)
     // ARCHITECTURE.md section 76: the calibration-just-finished transition
     // is only observable here, as a side effect of process() — this is
     // the one place that can see it happen and tell the dashboard.
@@ -1731,6 +1785,12 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
           return
         }
         micRunning = true
+        stallWatchdog.start()
+        if (stallCheckTimer) clearInterval(stallCheckTimer)
+        stallCheckTimer = setInterval(() => {
+          stallWatchdog.check()
+        }, 3_000)
+        stallCheckTimer.unref()
         logger.info({ component: "app-core", event: "mic.started" })
         return
       }
@@ -1740,6 +1800,11 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
         ++micLifecycleSeq
         micDesiredRunning = false
         micRunning = false
+        stallWatchdog.stop()
+        if (stallCheckTimer) {
+          clearInterval(stallCheckTimer)
+          stallCheckTimer = null
+        }
         transcriptAssembler.reset()
         lastAssembledText = ""
         const endedMicSessionId = micSequenceSessionActive ? micSessionId : null
@@ -2204,6 +2269,44 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     broadcastPendingVerse({ ...verse, origin: "quote" } as Verse, transcript.correlationId)
   }
 
+  async function followReadingMode(transcript: TranscriptResult): Promise<boolean> {
+    if (!readingModeEnabled || !options.readingModeTracker) return false
+    const match = options.readingModeTracker.matchNext(transcript.text)
+    if (!match || !index.exists(match.reference)) return false
+    const verse = await resolveVerse(match.reference, source, cache, circuitBreaker, translationIdFor(source), logger)
+    if (!verse) return false
+    logger.info({
+      component: "app-core",
+      event: "reading-mode.matched",
+      correlationId: transcript.correlationId,
+      metadata: { reference: suggestionKey(match.reference), overlap: match.overlap, autoShow: readingModeAutoShow },
+    })
+    if (readingModeAutoShow && verseConfirmationMode === "auto") {
+      broadcastVerse(verse, "navigation", transcript.correlationId)
+    } else {
+      broadcastPendingVerse({ ...verse, origin: "quote" } as Verse, transcript.correlationId)
+    }
+    return true
+  }
+
+  async function proposeOfflineVectorVerse(transcript: TranscriptResult): Promise<void> {
+    if (!offlineVectorEnabled || !options.offlineVectorProposer) return
+    const proposal = options.offlineVectorProposer.propose(transcript.text)
+    if (!proposal || !index.exists(proposal.reference)) return
+    if (!canOfferSuggestion(proposal.reference)) return
+    const verse = await resolveVerse(proposal.reference, source, cache, circuitBreaker, translationIdFor(source), logger)
+    if (!verse || !canOfferSuggestion(proposal.reference)) return
+    markSuggestionOffered(proposal.reference)
+    logger.info({
+      component: "app-core",
+      event: "vector.suggested",
+      correlationId: transcript.correlationId,
+      metadata: { reference: suggestionKey(proposal.reference), score: proposal.score },
+    })
+    // ALWAYS suggestion-only (AGENTS.md section 4 & 142.5) — never verse:show!
+    broadcastPendingVerse({ ...verse, origin: "ai" } as Verse, transcript.correlationId)
+  }
+
   async function handleNavigationCommands(transcript: TranscriptResult): Promise<void> {
     // An explicit, valid reference in the same utterance ("Romains 8 v. 28",
     // "Psaume 23 verset 1") is already being shown by the detection path.
@@ -2424,6 +2527,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     // broadcast, no detection, as if nothing was heard — but still logged
     // at debug level first, so it's diagnosable, never silently invisible
     // (AGENTS.md section 11).
+    stallWatchdog.noteTranscript()
     const hallucinationCheck = detectHallucination(transcript.text)
     if (hallucinationCheck.isHallucination) {
       logger.debug({
@@ -2648,6 +2752,39 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
       }
     }
 
+    // ARCHITECTURE.md sections 142.1 & 142.5: Reading Mode follow-along runs first on finals;
+    // Offline local vector proposer runs only if Reading Mode did not already match.
+    if (passesTranscriptGate(transcript) && validatedRefs.length === 0 && navCommands.length === 0) {
+      const runSmartOffline = async (): Promise<void> => {
+        let handledByReading = false
+        if (readingModeEnabled && options.readingModeTracker) {
+          try {
+            handledByReading = await followReadingMode(transcript)
+          } catch (err) {
+            logger.error({
+              component: "app-core",
+              event: "reading-mode.failed",
+              correlationId: transcript.correlationId,
+              error: err instanceof Error ? err.message : String(err),
+            })
+          }
+        }
+        if (!handledByReading && offlineVectorEnabled && options.offlineVectorProposer) {
+          try {
+            await proposeOfflineVectorVerse(transcript)
+          } catch (err) {
+            logger.error({
+              component: "app-core",
+              event: "vector.suggest-failed",
+              correlationId: transcript.correlationId,
+              error: err instanceof Error ? err.message : String(err),
+            })
+          }
+        }
+      }
+      void runSmartOffline()
+    }
+
     // ARCHITECTURE.md section 65.7: a read-only observer of the same
     // final-transcript stream every other detector sees — accumulated
     // text only, never consulted by or fed back into the guarded
@@ -2811,11 +2948,85 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     isMicRunning() {
       return micRunning
     },
+    setReadingMode(enabled: boolean, autoShow = false) {
+      readingModeEnabled = enabled
+      readingModeAutoShow = autoShow
+      if (!enabled) options.readingModeTracker?.clear()
+    },
+    setOfflineVectorEnabled(enabled: boolean) {
+      offlineVectorEnabled = enabled
+    },
+    externalControlHandlers: {
+      clearVerse: () => {
+        autoDisplayGuard.noteClear()
+        interpreterEchoGuard.forget()
+        broadcastVerseClear(generateUlid())
+      },
+      nextVerse: async () => {
+        if (!currentVersePosition) return
+        const resolved = resolveNavigationCommand({ kind: "next-verse" }, currentVersePosition, index)
+        if (resolved.kind !== "reference") return
+        const verse = await resolveVerse(resolved.reference, source, cache, circuitBreaker, translationIdFor(source), logger)
+        if (verse) broadcastVerse(verse, "navigation", generateUlid())
+      },
+      prevVerse: async () => {
+        if (!currentVersePosition) return
+        const resolved = resolveNavigationCommand({ kind: "previous-verse" }, currentVersePosition, index)
+        if (resolved.kind !== "reference") return
+        const verse = await resolveVerse(resolved.reference, source, cache, circuitBreaker, translationIdFor(source), logger)
+        if (verse) broadcastVerse(verse, "navigation", generateUlid())
+      },
+      showVerse: async (reference: string) => {
+        const detected = detector.detect(reference)
+        const valid = detected.find((ref) => index.exists(ref))
+        if (!valid) return
+        await handleCommand(
+          { id: generateUlid(), type: "verse:override", timestamp: Date.now(), payload: valid },
+          "operator"
+        )
+      },
+      nextScene: async () => {
+        await handleCommand(
+          { id: generateUlid(), type: "scene:next", timestamp: Date.now(), payload: null },
+          "operator"
+        )
+      },
+      prevScene: async () => {
+        await handleCommand(
+          { id: generateUlid(), type: "scene:previous", timestamp: Date.now(), payload: null },
+          "operator"
+        )
+      },
+      startMic: async () => {
+        await handleCommand(
+          { id: generateUlid(), type: "mic:start", timestamp: Date.now(), payload: null },
+          "operator"
+        )
+      },
+      stopMic: async () => {
+        await handleCommand(
+          { id: generateUlid(), type: "mic:stop", timestamp: Date.now(), payload: null },
+          "operator"
+        )
+      },
+      getStatus: () => ({
+        micRunning,
+        verseVisible,
+        currentVerse: currentVersePosition,
+        readingModeEnabled,
+        offlineVectorEnabled,
+      }),
+    },
     async stop() {
       stopped = true
       ++micLifecycleSeq
       micDesiredRunning = false
       micRunning = false
+      stallWatchdog.stop()
+      if (stallCheckTimer) {
+        clearInterval(stallCheckTimer)
+        stallCheckTimer = null
+      }
       if (definitionClearTimer) clearTimeout(definitionClearTimer)
       if (sermonNotesTimer) clearInterval(sermonNotesTimer)
       aiSuggestions?.stop()

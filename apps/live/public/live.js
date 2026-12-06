@@ -21,6 +21,72 @@
   const savedCount = document.getElementById("saved-count");
   const toastEl = document.getElementById("live-toast");
   const translationSelect = document.getElementById("translation-select");
+  const captionsBox = document.getElementById("live-captions-box");
+  const captionsSealedEl = document.getElementById("live-captions-sealed");
+  const captionsTailEl = document.getElementById("live-captions-tail");
+  const btnToggleCaptions = document.getElementById("btn-toggle-captions");
+
+  const MAX_VISIBLE_CUES = 40;
+  const sealedCues = [];
+  let prevPartialWords = [];
+
+  function renderCaptionsTail(rawText) {
+    if (!captionsTailEl) return;
+    captionsTailEl.replaceChildren();
+    const trimmed = typeof rawText === "string" ? rawText.trim() : "";
+    if (!trimmed) {
+      prevPartialWords = [];
+      return;
+    }
+    const words = trimmed.split(/\s+/);
+    let shared = 0;
+    while (
+      shared < words.length &&
+      shared < prevPartialWords.length &&
+      words[shared].toLowerCase() === prevPartialWords[shared].toLowerCase()
+    ) {
+      shared++;
+    }
+    const stableCount = Math.max(shared, Math.max(0, words.length - 1));
+    const stableText = words.slice(0, stableCount).join(" ");
+    const unstableText = words.slice(stableCount).join(" ");
+    prevPartialWords = words;
+
+    if (stableText) {
+      captionsTailEl.appendChild(document.createTextNode(stableText + (unstableText ? " " : "")));
+    }
+    if (unstableText) {
+      const span = document.createElement("span");
+      span.className = "tail-unstable";
+      span.textContent = unstableText;
+      captionsTailEl.appendChild(span);
+    }
+    if (captionsBox) captionsBox.scrollTop = captionsBox.scrollHeight;
+  }
+
+  function appendSealedCue(rawText) {
+    const trimmed = typeof rawText === "string" ? rawText.trim() : "";
+    prevPartialWords = [];
+    if (captionsTailEl) captionsTailEl.replaceChildren();
+    if (!trimmed || !captionsSealedEl) return;
+    sealedCues.push(trimmed);
+    if (sealedCues.length > MAX_VISIBLE_CUES) {
+      sealedCues.shift();
+      if (captionsSealedEl.firstChild) captionsSealedEl.removeChild(captionsSealedEl.firstChild);
+    }
+    const p = document.createElement("p");
+    p.textContent = trimmed;
+    captionsSealedEl.appendChild(p);
+    if (captionsBox) captionsBox.scrollTop = captionsBox.scrollHeight;
+  }
+
+  if (btnToggleCaptions && captionsBox) {
+    btnToggleCaptions.addEventListener("click", () => {
+      const collapsed = captionsBox.classList.toggle("hidden");
+      btnToggleCaptions.setAttribute("aria-expanded", String(!collapsed));
+      btnToggleCaptions.textContent = collapsed ? "Show" : "Hide";
+    });
+  }
 
   let currentVerse = null;
   const liveStatusEl = document.getElementById("live-status");
@@ -225,6 +291,10 @@
           if (textEl)
             textEl.textContent =
               "Verses spoken during the sermon will appear here in real-time.";
+        } else if (msg.type === "transcript:partial" && msg.payload && typeof msg.payload.text === "string") {
+          renderCaptionsTail(msg.payload.text);
+        } else if (msg.type === "transcript:final" && msg.payload && typeof msg.payload.text === "string") {
+          appendSealedCue(msg.payload.text);
         }
       } catch (err) {
         console.warn("Malformed WS message:", err);

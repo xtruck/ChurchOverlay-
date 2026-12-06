@@ -6,6 +6,7 @@ import { ASR_STRATEGIES, type AsrStrategy } from "../../server/asr/asr-strategy"
 import { AI_PROVIDERS, type AiProvider } from "../../server/ai/ai-provider"
 import type { OverlayStyleSettings } from "../../../packages/contracts/overlay-style"
 import { normalizeOverlayStyleSettings } from "../../server/overlay/overlay-style"
+import { normalizeChurchGlossary } from "../../server/asr/church-glossary"
 import { isNotFoundError, isPlainObject } from "../../../packages/shared/type-guards"
 
 /** Desktop-app-only concern (not part of the WS protocol) — the operator dashboard/setup UI's own language, ARCHITECTURE.md section 63.5. */
@@ -155,6 +156,15 @@ export type AppConfig = {
   readonly obsSceneFollowEnabled?: boolean
   readonly obsVerseScene?: string
   readonly obsNormalScene?: string
+  /** ARCHITECTURE.md section 142: opt-in Reading Mode, offline vector proposer, church glossary, external control, custom Bible. */
+  readonly churchGlossary?: readonly string[]
+  readonly readingModeEnabled?: boolean
+  readonly readingModeAutoShow?: boolean
+  readonly offlineVectorEnabled?: boolean
+  readonly externalControlEnabled?: boolean
+  readonly externalControlOscPort?: number
+  readonly externalControlHttpPort?: number
+  readonly activeCustomBibleId?: string
 }
 
 type StoredConfig = {
@@ -198,6 +208,14 @@ type StoredConfig = {
   readonly obsSceneFollowEnabled?: boolean
   readonly obsVerseScene?: string
   readonly obsNormalScene?: string
+  readonly churchGlossary?: readonly string[]
+  readonly readingModeEnabled?: boolean
+  readonly readingModeAutoShow?: boolean
+  readonly offlineVectorEnabled?: boolean
+  readonly externalControlEnabled?: boolean
+  readonly externalControlOscPort?: number
+  readonly externalControlHttpPort?: number
+  readonly activeCustomBibleId?: string
 }
 
 /**
@@ -310,6 +328,14 @@ export class ConfigStore {
       ...(config.obsSceneFollowEnabled === undefined ? {} : { obsSceneFollowEnabled: config.obsSceneFollowEnabled }),
       ...(config.obsVerseScene === undefined ? {} : { obsVerseScene: config.obsVerseScene }),
       ...(config.obsNormalScene === undefined ? {} : { obsNormalScene: config.obsNormalScene }),
+      ...(config.churchGlossary === undefined ? {} : { churchGlossary: normalizeChurchGlossary(config.churchGlossary) }),
+      ...(config.readingModeEnabled === undefined ? {} : { readingModeEnabled: config.readingModeEnabled }),
+      ...(config.readingModeAutoShow === undefined ? {} : { readingModeAutoShow: config.readingModeAutoShow }),
+      ...(config.offlineVectorEnabled === undefined ? {} : { offlineVectorEnabled: config.offlineVectorEnabled }),
+      ...(config.externalControlEnabled === undefined ? {} : { externalControlEnabled: config.externalControlEnabled }),
+      ...(config.externalControlOscPort === undefined ? {} : { externalControlOscPort: config.externalControlOscPort }),
+      ...(config.externalControlHttpPort === undefined ? {} : { externalControlHttpPort: config.externalControlHttpPort }),
+      ...(config.activeCustomBibleId === undefined ? {} : { activeCustomBibleId: config.activeCustomBibleId }),
     }
 
     await mkdir(dirname(this.filePath), { recursive: true })
@@ -372,6 +398,14 @@ export class ConfigStore {
       obsSceneFollowEnabled,
       obsVerseScene,
       obsNormalScene,
+      churchGlossary,
+      readingModeEnabled,
+      readingModeAutoShow,
+      offlineVectorEnabled,
+      externalControlEnabled,
+      externalControlOscPort,
+      externalControlHttpPort,
+      activeCustomBibleId,
     } = stored
 
     if (
@@ -483,6 +517,36 @@ export class ConfigStore {
     if (obsNormalScene !== undefined && typeof obsNormalScene !== "string") {
       throw new Error(`ConfigStore: ${this.filePath} has an invalid obsNormalScene`)
     }
+    if (churchGlossary !== undefined && (!Array.isArray(churchGlossary) || !churchGlossary.every((t) => typeof t === "string"))) {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid churchGlossary`)
+    }
+    if (readingModeEnabled !== undefined && typeof readingModeEnabled !== "boolean") {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid readingModeEnabled`)
+    }
+    if (readingModeAutoShow !== undefined && typeof readingModeAutoShow !== "boolean") {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid readingModeAutoShow`)
+    }
+    if (offlineVectorEnabled !== undefined && typeof offlineVectorEnabled !== "boolean") {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid offlineVectorEnabled`)
+    }
+    if (externalControlEnabled !== undefined && typeof externalControlEnabled !== "boolean") {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid externalControlEnabled`)
+    }
+    if (
+      externalControlOscPort !== undefined &&
+      (typeof externalControlOscPort !== "number" || !Number.isInteger(externalControlOscPort) || externalControlOscPort < 1 || externalControlOscPort > 65535)
+    ) {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid externalControlOscPort`)
+    }
+    if (
+      externalControlHttpPort !== undefined &&
+      (typeof externalControlHttpPort !== "number" || !Number.isInteger(externalControlHttpPort) || externalControlHttpPort < 1 || externalControlHttpPort > 65535)
+    ) {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid externalControlHttpPort`)
+    }
+    if (activeCustomBibleId !== undefined && typeof activeCustomBibleId !== "string") {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid activeCustomBibleId`)
+    }
 
     return {
       groqApiKey: this.codec.decrypt(Buffer.from(groqApiKeyEncrypted, "base64")),
@@ -543,6 +607,14 @@ export class ConfigStore {
       ...(obsSceneFollowEnabled === undefined ? {} : { obsSceneFollowEnabled }),
       ...(obsVerseScene === undefined ? {} : { obsVerseScene }),
       ...(obsNormalScene === undefined ? {} : { obsNormalScene }),
+      ...(churchGlossary === undefined ? {} : { churchGlossary: normalizeChurchGlossary(churchGlossary as string[]) }),
+      ...(readingModeEnabled === undefined ? {} : { readingModeEnabled }),
+      ...(readingModeAutoShow === undefined ? {} : { readingModeAutoShow }),
+      ...(offlineVectorEnabled === undefined ? {} : { offlineVectorEnabled }),
+      ...(externalControlEnabled === undefined ? {} : { externalControlEnabled }),
+      ...(externalControlOscPort === undefined ? {} : { externalControlOscPort }),
+      ...(externalControlHttpPort === undefined ? {} : { externalControlHttpPort }),
+      ...(activeCustomBibleId === undefined ? {} : { activeCustomBibleId }),
     }
   }
 }

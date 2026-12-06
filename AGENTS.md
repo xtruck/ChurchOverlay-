@@ -122,19 +122,25 @@ local ASR / hybrid ASR       offline backup behind the same failover chain, neve
                              switch: ARCHITECTURE.md sections 95, 99, 113, 119
 semantic detection           optional, key-gated, SUGGESTION-ONLY (verse:pending, never
 paraphrase detection         verse:show): sections 121, 123, 124 (default OFF, partials never)
-multiple translations        one extra French translation (Darby), live toggle: section 107
-offline Bible database       narrow French fallback only, not a general database: section 77
+vector search                optional offline local vector-cosine proposer over local Bible
+                             text, SUGGESTION-ONLY (verse:pending, never verse:show),
+                             default OFF, finals only: section 142.5
+multiple translations        Darby live toggle (section 107) + operator-imported local
+offline Bible database       Bible files (Zefania/OSIS/OpenSong/JSON), validated against
+                             KnownValidVerseIndex and stored atomically: section 142.6
 branding engine              the bounded overlay style system, not a general engine: section 110
 automatic OBS control        desktop-only, loopback (127.0.0.1) obs-websocket v5, Tier 1
                              operator-clicked switch + Tier 2 opt-in (default OFF) verse
                              scene follow, SetCurrentProgramScene only — never stream/record
                              or source/filter/audio edits: section 137
+external control surface     opt-in (default OFF), loopback-only (127.0.0.1) OSC UDP +
+                             token-authenticated HTTP endpoints for Stream Deck / Bitfocus
+                             Companion, delegating exclusively to AppCore: section 142.7
 ```
 
-Still locked: vector search, a general offline Bible database, cameras, MCP, ProPresenter,
-Planning Center, OBS stream/recording/source control or non-loopback OBS, remote server,
-cloud synchronization, mobile app, dynamic plugins. Everything else above remains locked
-exactly as before.
+Still locked: cameras, MCP, ProPresenter, Planning Center, OBS stream/recording/source
+control or non-loopback OBS, remote server, cloud synchronization, mobile app, dynamic
+plugins. Everything else above remains locked exactly as before.
 
 ## 5. Never Bypass Architectural Boundaries
 

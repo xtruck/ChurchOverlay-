@@ -3,6 +3,7 @@ import { generateUlid } from "../../../packages/shared/ulid"
 import type { Logger } from "../../../packages/shared/logger"
 import { isPlainObject } from "../../../packages/shared/type-guards"
 import { hasForeignScript } from "./script-guard"
+import { formatGlossaryForWhisperPrompt, normalizeChurchGlossary } from "./church-glossary"
 
 const DEFAULT_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 const DEFAULT_MODEL = "whisper-large-v3-turbo"
@@ -255,6 +256,13 @@ export class GroqProvider implements AsrProvider {
     this.currentVerseRef = ref
   }
 
+  private glossaryTerms: readonly string[] = []
+
+  /** ARCHITECTURE.md section 142.3: church-specific vocabulary appended within Whisper's token budget. */
+  setGlossaryTerms(terms: readonly string[]): void {
+    this.glossaryTerms = normalizeChurchGlossary(terms)
+  }
+
   /** TASK B: Build the prompt for Groq Whisper to bias vocabulary towards Bible terms.
    *
    * Groq documents the `prompt` parameter at a maximum of 224 tokens
@@ -289,11 +297,20 @@ export class GroqProvider implements AsrProvider {
 
     const base = parts.join(". ")
 
+    let prompt = base
+    if (this.glossaryTerms.length > 0) {
+      const remaining = MAX_PROMPT_CHARS - prompt.length - 2
+      if (remaining >= 16) {
+        const glossaryText = formatGlossaryForWhisperPrompt(this.glossaryTerms, remaining)
+        if (glossaryText) prompt = `${prompt}. ${glossaryText}`
+      }
+    }
+
     // Dynamic context: currently displayed verse. TASK B correction: the
     // reference passed in by AppCore (via setCurrentVerseRef) is the real
     // last-shown reference — no hard-coded value anywhere.
     if (this.currentVerseRef) {
-      const withRef = `${base}. Référence actuelle: ${this.currentVerseRef}`
+      const withRef = `${prompt}. Référence actuelle: ${this.currentVerseRef}`
       // See MAX_PROMPT_CHARS above for the derivation (224 documented
       // tokens * 3.3 chars/token for accented French = 739, budget 730).
       if (withRef.length <= MAX_PROMPT_CHARS) {
@@ -302,11 +319,11 @@ export class GroqProvider implements AsrProvider {
       this.logger?.debug({
         component: "asr",
         event: "prompt.verse-ref-dropped",
-        metadata: { refPreview: this.currentVerseRef.slice(0, 40), baseChars: base.length },
+        metadata: { refPreview: this.currentVerseRef.slice(0, 40), baseChars: prompt.length },
       })
     }
 
-    return base
+    return prompt
   }
 
   async start(): Promise<void> {
@@ -645,10 +662,11 @@ export class GroqProvider implements AsrProvider {
   }
 
   /**
-   * TASK 3: Simple text-level deduplication at chunk seam.
-   * If the end of the previous transcript and start of current transcript
-   * share a common word sequence (2+ words), drop the duplicate from current.
-   * Conservative: only removes exact word matches, not fuzzy.
+   * TASK 3 / ARCHITECTURE.md section 142.2: text-level deduplication at chunk
+   * seam (up to 8 words, inspired by FreeShow's sttHelper.ts). Matches exact
+   * normalized words or minor single-character ASR inflection jitter (edit
+   * distance <= 1 on words >= 4 chars) so punctuation/plural drift at the
+   * 500ms overlap seam does not duplicate words or split references.
    */
   private deduplicateOverlap(prevText: string, currText: string): string {
     if (!prevText || !currText) return currText
@@ -656,13 +674,18 @@ export class GroqProvider implements AsrProvider {
     const prevWords = prevText.trim().split(/\s+/)
     const currWords = currText.trim().split(/\s+/)
 
-    // Look for common suffix/prefix of 2+ words
-    const maxCheck = Math.min(prevWords.length, currWords.length, 5) // limit check
+    const maxCheck = Math.min(prevWords.length, currWords.length, 8)
     for (let len = maxCheck; len >= 2; len--) {
-      const prevSuffix = prevWords.slice(-len).join(" ")
-      const currPrefix = currWords.slice(0, len).join(" ")
-      if (prevSuffix.toLowerCase() === currPrefix.toLowerCase()) {
-        // Found overlap - remove the duplicate prefix from current
+      let matched = true
+      for (let i = 0; i < len; i++) {
+        const prevWord = prevWords[prevWords.length - len + i] as string
+        const currWord = currWords[i] as string
+        if (!seamWordsMatch(prevWord, currWord)) {
+          matched = false
+          break
+        }
+      }
+      if (matched) {
         return currWords.slice(len).join(" ")
       }
     }
@@ -876,6 +899,50 @@ function encodeWav(samples: Int16Array, sampleRate: number): Uint8Array<ArrayBuf
   }
 
   return new Uint8Array(buffer)
+}
+
+function normalizeSeamWord(word: string): string {
+  return word
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")
+}
+
+function isEditDistanceAtMostOne(a: string, b: string): boolean {
+  if (a === b) return true
+  const lenDiff = Math.abs(a.length - b.length)
+  if (lenDiff > 1) return false
+  let i = 0
+  let j = 0
+  let edits = 0
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++
+      j++
+    } else {
+      edits++
+      if (edits > 1) return false
+      if (a.length > b.length) i++
+      else if (b.length > a.length) j++
+      else {
+        i++
+        j++
+      }
+    }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1
+}
+
+function seamWordsMatch(a: string, b: string): boolean {
+  const na = normalizeSeamWord(a)
+  const nb = normalizeSeamWord(b)
+  if (!na || !nb) return a.toLowerCase() === b.toLowerCase()
+  if (na === nb) return true
+  if (na.length >= 4 && nb.length >= 4) {
+    return isEditDistanceAtMostOne(na, nb)
+  }
+  return false
 }
 
 function writeAscii(view: DataView, offset: number, text: string): void {

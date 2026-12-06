@@ -267,6 +267,12 @@
                 </div>
                 <div id="preview-highlight-badge" class="settings-hint" style="margin-top: 4px;" hidden></div>
               </div>
+              <!-- ARCHITECTURE.md section 142.5: instant offline BM25 keyword search -->
+              <div class="btn-row field-row" style="gap: 6px; margin-top: 6px;">
+                <input id="bible-keyword-input" type="text" data-i18n-placeholder="pro.keywordPlaceholder" autocomplete="off" />
+                <button id="bible-keyword-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.keywordButton">Search</button>
+              </div>
+              <div id="bible-keyword-results" class="settings-hint" style="margin-top: 6px; display: flex; flex-direction: column; gap: 4px;" hidden></div>
               <div class="btn-row">
                 <button id="show-btn" class="btn-primary" data-i18n="override.showButton">Show on overlay</button>
                 <button id="clear-btn" class="btn-danger" aria-keyshortcuts="Shift+Escape" data-i18n="override.clearButton">Clear</button>
@@ -1193,12 +1199,86 @@
               <div class="btn-row field-row">
                 <input id="remote-url" type="text" readonly />
                 <button id="remote-copy-btn" class="btn-secondary btn-small" data-i18n="remote.copyButton">Copy</button>
+                <button id="remote-qr-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.qrButton">QR</button>
               </div>
+              <div id="remote-qr-box" style="margin-top: 8px; width: 148px; height: 148px; background: #fff; padding: 6px; border-radius: 8px;" hidden></div>
             </div>
             <div id="remote-no-lan" class="settings-hint" style="display: none" data-i18n="remote.noLan">Enabled, but no local network address was found on this machine.</div>
             <div class="btn-row">
               <button id="remote-toggle-btn" class="btn-secondary btn-small" data-i18n="remote.enable">Enable</button>
             </div>
+          </div>
+
+          <!-- ARCHITECTURE.md section 142.1, 142.3 & 142.5: Reading Mode, Offline Vector & Church Glossary -->
+          <div class="card glass">
+            <div class="panel-head">
+              <h2 class="card-title" data-i18n="pro.smartDetectionTitle">Reading Mode, Offline Search &amp; Glossary</h2>
+            </div>
+            <label class="checkbox-row">
+              <input id="reading-mode-toggle" type="checkbox" />
+              <span data-i18n="pro.readingModeLabel">Reading Mode (follow next verses in active chapter)</span>
+            </label>
+            <label class="checkbox-row">
+              <input id="reading-mode-autoshow-toggle" type="checkbox" />
+              <span data-i18n="pro.readingModeAutoShow">Auto-show matched next verse (otherwise pending)</span>
+            </label>
+            <label class="checkbox-row">
+              <input id="offline-vector-toggle" type="checkbox" />
+              <span data-i18n="pro.offlineVectorLabel">Offline semantic suggestions (local vector search, pending only)</span>
+            </label>
+            <label for="church-glossary-input" style="margin-top: 8px; display: block;" data-i18n="pro.glossaryLabel">Church glossary (names, series terms — comma or line separated)</label>
+            <textarea id="church-glossary-input" rows="2" style="width: 100%; margin-top: 4px;" data-i18n-placeholder="pro.glossaryPlaceholder"></textarea>
+            <div class="btn-row" style="margin-top: 6px;">
+              <button id="church-glossary-save-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.glossarySave">Save glossary</button>
+              <span id="church-glossary-status" class="settings-hint" role="status"></span>
+            </div>
+          </div>
+
+          <!-- ARCHITECTURE.md section 142.6: Multi-format local Bible importer -->
+          <div class="card glass">
+            <div class="panel-head">
+              <h2 class="card-title" data-i18n="pro.customBibleTitle">Custom Local Bibles</h2>
+            </div>
+            <p class="settings-hint" data-i18n="pro.customBibleHint">Import Zefania XML, OSIS XML, OpenSong XML, or FreeShow/JSON Bible files locally.</p>
+            <div class="btn-row" style="margin-top: 6px;">
+              <button id="custom-bible-import-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.customBibleImport">Import Bible file…</button>
+              <span id="custom-bible-status" class="settings-hint" role="status"></span>
+            </div>
+            <div id="custom-bible-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 4px;"></div>
+          </div>
+
+          <!-- ARCHITECTURE.md section 142.7: Loopback OSC & HTTP external control -->
+          <div class="card glass">
+            <div class="panel-head">
+              <h2 class="card-title" data-i18n="pro.extCtrlTitle">Stream Deck / Companion (OSC &amp; HTTP)</h2>
+            </div>
+            <p class="settings-hint" data-i18n="pro.extCtrlHint">Loopback only (127.0.0.1). Off by default.</p>
+            <label class="checkbox-row">
+              <input id="ext-ctrl-enabled" type="checkbox" />
+              <span data-i18n="pro.extCtrlEnable">Enable loopback OSC UDP &amp; HTTP API</span>
+            </label>
+            <div class="btn-row field-row" style="gap: 8px; margin-top: 6px;">
+              <label for="ext-ctrl-osc-port" data-i18n="pro.extCtrlOscPort">OSC port</label>
+              <input id="ext-ctrl-osc-port" type="number" min="1024" max="65535" value="8791" class="input-narrow" />
+              <label for="ext-ctrl-http-port" data-i18n="pro.extCtrlHttpPort">HTTP port</label>
+              <input id="ext-ctrl-http-port" type="number" min="1024" max="65535" value="8792" class="input-narrow" />
+              <button id="ext-ctrl-save-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.extCtrlSave">Apply</button>
+            </div>
+            <p id="ext-ctrl-status" class="settings-hint settings-note" role="status"></p>
+          </div>
+
+          <!-- ARCHITECTURE.md section 142.3 & 142.8: Pre-service health check, sanitized logs & updates -->
+          <div class="card glass">
+            <div class="panel-head">
+              <h2 class="card-title" data-i18n="pro.opsTitle">Pre-Service Check, Logs &amp; Updates</h2>
+            </div>
+            <div class="btn-row" style="flex-wrap: wrap; gap: 8px;">
+              <button id="health-check-btn" type="button" class="btn-primary btn-small" data-i18n="pro.healthCheckBtn">Run pre-service check</button>
+              <button id="export-logs-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.exportLogsBtn">Export sanitized logs (60m)</button>
+              <button id="check-updates-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.checkUpdatesBtn">Check for updates</button>
+            </div>
+            <div id="health-check-results" class="settings-hint" style="margin-top: 8px; display: flex; flex-direction: column; gap: 4px;" role="status"></div>
+            <p id="update-status" class="settings-hint settings-note" role="status"></p>
           </div>
 
         </div>

@@ -4522,6 +4522,271 @@
       })
   })
 
+  // ─── Section 142: Production Hardening & Competitor-Inspired Controls ─────────
+  const bibleKeywordInput = document.getElementById("bible-keyword-input")
+  const bibleKeywordBtn = document.getElementById("bible-keyword-btn")
+  const bibleKeywordResults = document.getElementById("bible-keyword-results")
+  const remoteQrBtn = document.getElementById("remote-qr-btn")
+  const remoteQrBox = document.getElementById("remote-qr-box")
+  const readingModeToggle = document.getElementById("reading-mode-toggle")
+  const readingModeAutoShowToggle = document.getElementById("reading-mode-autoshow-toggle")
+  const offlineVectorToggle = document.getElementById("offline-vector-toggle")
+  const churchGlossaryInput = document.getElementById("church-glossary-input")
+  const churchGlossarySaveBtn = document.getElementById("church-glossary-save-btn")
+  const churchGlossaryStatus = document.getElementById("church-glossary-status")
+  const customBibleImportBtn = document.getElementById("custom-bible-import-btn")
+  const customBibleList = document.getElementById("custom-bible-list")
+  const customBibleStatus = document.getElementById("custom-bible-status")
+  const extCtrlEnabledEl = document.getElementById("ext-ctrl-enabled")
+  const extCtrlOscPortEl = document.getElementById("ext-ctrl-osc-port")
+  const extCtrlHttpPortEl = document.getElementById("ext-ctrl-http-port")
+  const extCtrlSaveBtn = document.getElementById("ext-ctrl-save-btn")
+  const extCtrlStatusEl = document.getElementById("ext-ctrl-status")
+  const healthCheckBtn = document.getElementById("health-check-btn")
+  const healthCheckResults = document.getElementById("health-check-results")
+  const exportLogsBtn = document.getElementById("export-logs-btn")
+  const checkUpdatesBtn = document.getElementById("check-updates-btn")
+  const updateStatusEl = document.getElementById("update-status")
+
+  function renderExternalControlStatus(info) {
+    if (!info) return
+    if (extCtrlEnabledEl) extCtrlEnabledEl.checked = Boolean(info.enabled)
+    if (extCtrlOscPortEl && info.oscPort) extCtrlOscPortEl.value = String(info.oscPort)
+    if (extCtrlHttpPortEl && info.httpPort) extCtrlHttpPortEl.value = String(info.httpPort)
+    if (extCtrlStatusEl) {
+      extCtrlStatusEl.textContent = info.enabled && info.listening
+        ? t("pro.extCtrlActive", { oscPort: info.oscPort, httpPort: info.httpPort })
+        : t("pro.extCtrlDisabled")
+    }
+  }
+
+  function syncProControlsFromStatus(status) {
+    if (readingModeToggle) readingModeToggle.checked = Boolean(status.readingModeEnabled)
+    if (readingModeAutoShowToggle) readingModeAutoShowToggle.checked = Boolean(status.readingModeAutoShow)
+    if (offlineVectorToggle) offlineVectorToggle.checked = Boolean(status.offlineVectorEnabled)
+    if (churchGlossaryInput && Array.isArray(status.churchGlossary)) {
+      churchGlossaryInput.value = status.churchGlossary.join(", ")
+    }
+    if (status.externalControl) renderExternalControlStatus(status.externalControl)
+  }
+
+  async function runKeywordSearch() {
+    if (!bibleKeywordInput || !bibleKeywordResults || !window.churchOverlay.searchBibleKeywords) return
+    const query = bibleKeywordInput.value.trim()
+    if (!query) {
+      bibleKeywordResults.hidden = true
+      bibleKeywordResults.replaceChildren()
+      return
+    }
+    try {
+      const res = await window.churchOverlay.searchBibleKeywords(query, 8)
+      const hits = Array.isArray(res && res.hits) ? res.hits : []
+      bibleKeywordResults.replaceChildren()
+      bibleKeywordResults.hidden = false
+      if (hits.length === 0) {
+        const empty = document.createElement("div")
+        empty.textContent = t("pro.keywordNoHits")
+        bibleKeywordResults.appendChild(empty)
+        return
+      }
+      for (const hit of hits) {
+        const btn = document.createElement("button")
+        btn.type = "button"
+        btn.className = "btn-secondary btn-small"
+        btn.style.textAlign = "left"
+        const refLabel = `${hit.reference.book} ${hit.reference.chapter}:${hit.reference.verse}`
+        const snippet = hit.text.length > 96 ? `${hit.text.slice(0, 96)}…` : hit.text
+        btn.textContent = `${refLabel} — ${snippet}`
+        btn.addEventListener("click", () => {
+          referenceInput.value = refLabel
+          referenceInput.dispatchEvent(new Event("input"))
+          bibleKeywordResults.hidden = true
+        })
+        bibleKeywordResults.appendChild(btn)
+      }
+    } catch {
+      bibleKeywordResults.hidden = true
+    }
+  }
+
+  if (bibleKeywordBtn) bibleKeywordBtn.addEventListener("click", () => { void runKeywordSearch() })
+  if (bibleKeywordInput) {
+    bibleKeywordInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault()
+        void runKeywordSearch()
+      }
+    })
+  }
+
+  if (remoteQrBtn && remoteQrBox) {
+    remoteQrBtn.addEventListener("click", async () => {
+      if (!remoteQrBox.hidden) {
+        remoteQrBox.hidden = true
+        return
+      }
+      const url = remoteUrlEl && remoteUrlEl.value ? remoteUrlEl.value.trim() : ""
+      if (!url || !window.churchOverlay.generateQrSvg) return
+      try {
+        const res = await window.churchOverlay.generateQrSvg(url)
+        if (res && typeof res.svg === "string") {
+          const doc = new DOMParser().parseFromString(res.svg, "image/svg+xml")
+          const svgEl = doc.documentElement
+          if (svgEl && svgEl.tagName.toLowerCase() === "svg") {
+            svgEl.setAttribute("width", "100%")
+            svgEl.setAttribute("height", "100%")
+            remoteQrBox.replaceChildren(document.importNode(svgEl, true))
+            remoteQrBox.hidden = false
+          }
+        }
+      } catch {}
+    })
+  }
+
+  if (readingModeToggle) {
+    const saveReadingMode = () => {
+      if (!window.churchOverlay.setReadingMode) return
+      void window.churchOverlay.setReadingMode(
+        Boolean(readingModeToggle.checked),
+        Boolean(readingModeAutoShowToggle && readingModeAutoShowToggle.checked)
+      )
+    }
+    readingModeToggle.addEventListener("change", saveReadingMode)
+    if (readingModeAutoShowToggle) readingModeAutoShowToggle.addEventListener("change", saveReadingMode)
+  }
+
+  if (offlineVectorToggle) {
+    offlineVectorToggle.addEventListener("change", () => {
+      if (window.churchOverlay.setOfflineVector) {
+        void window.churchOverlay.setOfflineVector(Boolean(offlineVectorToggle.checked))
+      }
+    })
+  }
+
+  if (churchGlossarySaveBtn && churchGlossaryInput) {
+    churchGlossarySaveBtn.addEventListener("click", async () => {
+      if (!window.churchOverlay.setChurchGlossary) return
+      const res = await window.churchOverlay.setChurchGlossary(churchGlossaryInput.value)
+      const count = Array.isArray(res && res.terms) ? res.terms.length : 0
+      if (churchGlossaryStatus) churchGlossaryStatus.textContent = t("pro.glossarySaved", { count })
+    })
+  }
+
+  async function refreshCustomBibles() {
+    if (!customBibleList || !window.churchOverlay.listCustomBibles) return
+    try {
+      const res = await window.churchOverlay.listCustomBibles()
+      const bibles = Array.isArray(res && res.bibles) ? res.bibles : []
+      customBibleList.replaceChildren()
+      if (bibles.length === 0) {
+        const empty = document.createElement("div")
+        empty.className = "settings-hint"
+        empty.textContent = t("pro.customBibleEmpty")
+        customBibleList.appendChild(empty)
+        return
+      }
+      for (const b of bibles) {
+        const row = document.createElement("div")
+        row.className = "btn-row"
+        row.style.justifyContent = "space-between"
+        const label = document.createElement("span")
+        label.textContent = `${b.name} (${b.format}, ${b.verseCount})`
+        const removeBtn = document.createElement("button")
+        removeBtn.type = "button"
+        removeBtn.className = "btn-secondary btn-small"
+        removeBtn.textContent = t("pro.customBibleRemove")
+        removeBtn.addEventListener("click", async () => {
+          await window.churchOverlay.removeCustomBible(b.id)
+          void refreshCustomBibles()
+        })
+        row.appendChild(label)
+        row.appendChild(removeBtn)
+        customBibleList.appendChild(row)
+      }
+    } catch {}
+  }
+
+  if (customBibleImportBtn) {
+    customBibleImportBtn.addEventListener("click", async () => {
+      if (!window.churchOverlay.importCustomBible) return
+      const res = await window.churchOverlay.importCustomBible()
+      if (!res || res.canceled) return
+      if (res.error) {
+        if (customBibleStatus) customBibleStatus.textContent = res.error
+      } else if (res.bible) {
+        if (customBibleStatus) {
+          customBibleStatus.textContent = t("pro.customBibleImported", {
+            name: res.bible.name,
+            count: res.bible.verseCount,
+          })
+        }
+        void refreshCustomBibles()
+      }
+    })
+  }
+
+  if (extCtrlSaveBtn) {
+    extCtrlSaveBtn.addEventListener("click", async () => {
+      if (!window.churchOverlay.setExternalControl) return
+      const oscPort = Number.parseInt(extCtrlOscPortEl ? extCtrlOscPortEl.value : "8791", 10)
+      const httpPort = Number.parseInt(extCtrlHttpPortEl ? extCtrlHttpPortEl.value : "8792", 10)
+      const res = await window.churchOverlay.setExternalControl({
+        enabled: Boolean(extCtrlEnabledEl && extCtrlEnabledEl.checked),
+        oscPort,
+        httpPort,
+      })
+      renderExternalControlStatus(res)
+    })
+  }
+
+  if (healthCheckBtn && healthCheckResults) {
+    healthCheckBtn.addEventListener("click", async () => {
+      if (!window.churchOverlay.runPreServiceHealthCheck) return
+      const report = await window.churchOverlay.runPreServiceHealthCheck()
+      healthCheckResults.replaceChildren()
+      const checks = Array.isArray(report && report.checks) ? report.checks : []
+      for (const item of checks) {
+        const line = document.createElement("div")
+        const icon = item.status === "ok" ? "✔" : item.status === "warn" ? "⚠" : "✖"
+        line.textContent = `${icon} [${item.id}] ${item.detail}`
+        healthCheckResults.appendChild(line)
+      }
+    })
+  }
+
+  if (exportLogsBtn) {
+    exportLogsBtn.addEventListener("click", async () => {
+      if (!window.churchOverlay.exportSanitizedLogs) return
+      const res = await window.churchOverlay.exportSanitizedLogs(60)
+      if (res && !res.canceled) {
+        log(t("pro.logsExported", { count: res.lineCount }), "sent", { toast: true })
+      }
+    })
+  }
+
+  if (checkUpdatesBtn && updateStatusEl) {
+    checkUpdatesBtn.addEventListener("click", async () => {
+      if (!window.churchOverlay.checkForUpdates) return
+      updateStatusEl.textContent = t("pro.updateChecking")
+      const res = await window.churchOverlay.checkForUpdates()
+      updateStatusEl.replaceChildren()
+      if (!res || res.status === "error") {
+        updateStatusEl.textContent = t("pro.updateError", { error: (res && res.error) || "network" })
+      } else if (res.status === "up-to-date") {
+        updateStatusEl.textContent = t("pro.updateUpToDate", { version: res.currentVersion })
+      } else if (res.status === "update-available") {
+        const linkBtn = document.createElement("button")
+        linkBtn.type = "button"
+        linkBtn.className = "btn-secondary btn-small"
+        linkBtn.textContent = t("pro.updateAvailable", { version: res.latestVersion })
+        linkBtn.addEventListener("click", () => {
+          void window.churchOverlay.openReleaseUrl(res.releaseUrl)
+        })
+        updateStatusEl.appendChild(linkBtn)
+      }
+    })
+  }
+
   // On load, ask main whether services are already running (a Groq key
   // was saved on a previous run) or this is a genuine first run — the
   // setup screen only appears when there is nothing to connect to yet
@@ -4546,6 +4811,8 @@
         renderNdiStatus(status.ndi)
         renderHallScreenStatus(status.hallScreen)
         renderObsControlStatus(status.obs)
+        syncProControlsFromStatus(status)
+        refreshCustomBibles()
         applyBranding(status.organizationName, status.accentColor)
         renderAsrStatus(status.asr)
         renderAiFeatures(status.aiFeatures)

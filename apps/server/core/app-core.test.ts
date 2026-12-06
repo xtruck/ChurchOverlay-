@@ -8,6 +8,8 @@ import { WebSocket } from "ws"
 import { DEFAULT_VERSE_AUTO_CLEAR_MS, startAppCore } from "./app-core"
 import { RateLimitError } from "../asr/groq-provider"
 import { RegexDetector } from "../detector/regex-detector"
+import { ReadingModeTracker } from "../detector/reading-mode"
+import { OfflineVectorProposer } from "../detector/offline-vector-proposer"
 import { correctTranscription } from "../asr/transcription-corrector"
 import { SilenceGate } from "../audio/silence-gate"
 import { SessionHistoryStore } from "./session-history-store"
@@ -6339,6 +6341,96 @@ test("AppCore (section 141.2): verse:override carries validated optional highlig
     const payload = msg.payload as Verse & { highlight?: string }
     assert.equal(payload.text, "For God so loved the world")
     assert.equal(payload.highlight, "so loved the world")
+
+    op.close()
+    viewer.close()
+  } finally {
+    await app.stop()
+  }
+})
+
+// ARCHITECTURE.md section 142.1 & 142.5: Reading Mode and Offline Vector Proposer
+// run strictly on FINAL transcripts (never partials), and Offline Vector is ALWAYS pending-only.
+test("AppCore (section 142): Reading Mode follows next verse and Offline Vector stays suggestion-only on finals", async () => {
+  const miniBible = {
+    jean: {
+      "3": {
+        "16": "Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle.",
+        "17": "Dieu, en effet, n'a pas envoyé son Fils dans le monde pour qu'il juge le monde, mais pour que le monde soit sauvé par lui.",
+      },
+    },
+    psaumes: {
+      "23": {
+        "1": "L'Éternel est mon berger: je ne manquerai de rien.",
+      },
+    },
+  }
+  const asr = new FakeAsrProvider()
+  const app = await startAppCore({
+    asr,
+    detector: new RegexDetector(),
+    index: new KnownValidVerseIndex(),
+    source: new EchoVerseSource(),
+    logger: silentLogger(),
+    port: 0,
+    tokens: TOKENS,
+    readingModeTracker: new ReadingModeTracker(miniBible),
+    readingModeEnabled: true,
+    readingModeAutoShow: false,
+    offlineVectorProposer: new OfflineVectorProposer(miniBible),
+    offlineVectorEnabled: true,
+  })
+  try {
+    const op = await connect(app.wsServer.port, TOKENS.operatorToken)
+    const viewer = await connect(app.wsServer.port, TOKENS.viewerToken)
+
+    // 1. Show John 3:16 via externalControlHandlers (validates through KnownValidVerseIndex)
+    const firstShow = waitForMessage(viewer)
+    await app.externalControlHandlers.showVerse("John 3:16")
+    const shownMsg = await firstShow
+    assert.equal(shownMsg.type, "verse:show")
+    assert.deepEqual((shownMsg.payload as Verse).reference, { book: "john", chapter: 3, verse: 16 })
+
+    // 2. Partial reading of John 3:17 MUST NOT trigger Reading Mode
+    asr.emitTranscript({
+      id: "01P",
+      correlationId: "01C1",
+      sequence: 1,
+      text: "Dieu en effet n'a pas envoyé son Fils dans le monde pour qu'il juge le monde",
+      state: "partial",
+      timestamp: Date.now(),
+    })
+    await new Promise((r) => setTimeout(r, 40))
+
+    // 3. Final reading of John 3:17 triggers Reading Mode as verse:pending (default safe mode)
+    const pendingReceived: WsMessage[] = []
+    op.on("message", (raw) => {
+      const msg = JSON.parse(raw.toString()) as WsMessage
+      if (msg.type === "verse:pending") pendingReceived.push(msg)
+    })
+    asr.emitTranscript({
+      id: "01F",
+      correlationId: "01C2",
+      sequence: 2,
+      text: "Dieu en effet n'a pas envoyé son Fils dans le monde pour qu'il juge le monde mais pour que le monde soit sauvé",
+      state: "final",
+      timestamp: Date.now(),
+    })
+    await waitFor(() => pendingReceived.length >= 1)
+    assert.deepEqual((pendingReceived[0]?.payload as Verse).reference, { book: "john", chapter: 3, verse: 17 })
+
+    // 4. Clear disarms Reading Mode; paraphrasing Psalm 23:1 triggers Offline Vector as verse:pending ONLY
+    app.externalControlHandlers.clearVerse()
+    asr.emitTranscript({
+      id: "01V",
+      correlationId: "01C3",
+      sequence: 3,
+      text: "Mon berger est l'Éternel et je ne manquerai jamais de rien",
+      state: "final",
+      timestamp: Date.now(),
+    })
+    await waitFor(() => pendingReceived.length >= 2)
+    assert.deepEqual((pendingReceived[1]?.payload as Verse).reference, { book: "psalm", chapter: 23, verse: 1 })
 
     op.close()
     viewer.close()

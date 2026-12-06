@@ -63,6 +63,18 @@
         </div>
       </section>
 
+      <!-- Stability-gated live captions feed (read-only) -->
+      <section class="captions-section" aria-labelledby="captions-heading">
+        <div class="section-title-row">
+          <h2 id="captions-heading">Live Captions</h2>
+          <button type="button" id="btn-toggle-captions" class="btn-text" aria-expanded="true">Hide</button>
+        </div>
+        <div id="live-captions-box" class="captions-box" aria-live="polite">
+          <div id="live-captions-sealed" class="captions-sealed"></div>
+          <p id="live-captions-tail" class="captions-tail"></p>
+        </div>
+      </section>
+
       <!-- Saved verses / personal notebook -->
       <section class="notes-section" aria-labelledby="notes-heading">
         <div class="section-title-row">

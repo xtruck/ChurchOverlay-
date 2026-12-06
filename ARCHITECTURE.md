@@ -6718,3 +6718,45 @@ No new npm dependencies, no new WS action, and no relaxation of any existing inv
 **What breaks.** Nothing. All payload additions are optional and backwards-compatible; overlay remains read-only; no new WS actions or persisted config schema breaks.
 
 **Tests.** `auto-display-guard.test.ts`, `close-guard.test.ts`, `hall-screen.test.ts`, `summary-document.test.ts`, `action-registry.test.ts` (highlight validation), `app-core.test.ts` (override pause, duplicate cooldown, clear reset, highlight propagation), `i18n.test.ts` (EN/FR parity for all new keys).
+
+## 142. Production Hardening & Competitor-Inspired Upgrades (Phase 2, owner-approved)
+
+Owner explicitly approved both the in-scope production hardening items (142.1–142.4, 142.9) and the bounded scope extensions (142.5–142.8), with zero new runtime npm dependencies (pure TypeScript + Node built-ins) and all absolute guarantees (`AGENTS.md` §64) intact.
+
+### 142.1 Reading Mode Auto-Follow
+- **`ReadingModeTracker`** (`apps/server/detector/reading-mode.ts`): pure, clock-injectable tracker inspired by `openbezal/rhema`.
+- When a verse is displayed, Reading Mode locks onto `(book, chapter, verse)` for a bounded idle window (default 3 minutes / 180 s).
+- On incoming **final** transcripts only (never partials), it compares normalized content tokens against the next 1–2 verses of the active chapter from the local Bible corpus. When overlap reaches `>= 0.40` (with at least 3 matched content words), it proposes the matched next verse.
+- **Hallucination guard & safety**: every candidate still passes `KnownValidVerseIndex.exists()` and `VerseSource`. Default mode routes to `verse:pending` (operator-approved); opt-in auto-advance is configurable and defaults to OFF, and `verse:clear` immediately disarms the reading lock.
+
+### 142.2 ASR Stall Watchdog & Fuzzy Seam Deduplication
+- **`AsrStallWatchdog`** (`apps/server/asr/stall-watchdog.ts`): tracks audio-frame intake while mic is active and ASR output freshness while speech is being forwarded. Emits at most one explicit stall event per burst (`mic-stalled` or `asr-stalled`) and clears automatically when healthy frames/transcripts resume; never silently swaps providers.
+- **Fuzzy seam deduplication** (`apps/server/asr/groq-provider.ts`): extends chunk-boundary overlap matching up to 8 seam words with bounded edit distance (`Levenshtein <= 1` on words `>= 4` chars) so minor ASR inflection/plural jitter at chunk seams does not duplicate words or split references.
+
+### 142.3 Church Domain Glossary, Pre-Service Health Check & Sanitized Log Export
+- **`ChurchGlossary`** (`apps/server/asr/church-glossary.ts`): bounded, sanitized list of up to 60 church-specific terms (pastor names, series titles, theological terms, tricky pronunciations; each `1..48` chars, control chars stripped). Merged cleanly with `biblicalVocabularyFor()` for Deepgram keywords and Whisper `initial_prompt` without bloating query length.
+- **`runPreServiceHealthCheck`** (`apps/server/core/health-check.ts`): deterministic 1-click self-test evaluating ASR configuration/readiness, Bible source & offline fallback integrity, overlay WebSocket state, OBS loopback status (if enabled), and Hall Screen displays — returning structured `ok` / `warn` / `fail` checks with actionable messages.
+- **`exportSanitizedLogs`** (`packages/shared/log-export.ts`): filters JSONL log files by bounded time window (e.g., last 15 / 60 / 180 min), passes every line through `scrubSecrets()`, and caps output at 2 MiB so operators can share clean diagnostic bundles safely.
+
+### 142.4 Congregation `/live` Cue Ledger & Pure-TS QR Code Generator
+- **`LiveCueLedger`** (`apps/server/core/cue-ledger.ts`): stability-gated transcript cue buffer (bounded at 200 sealed cues) that holds the active mutable partial separately from finalized lines so mobile `/live` readers render steady, low-flicker captions.
+- **`renderQrSvg`** (`packages/shared/qr-svg.ts`): pure-TypeScript Byte-mode QR code generator (ECC level L, versions 1–10) returning safe SVG geometry with zero third-party network calls, surfaced in the dashboard for `/live` and `/remote` links (with LAN IP + hostname fallback).
+
+### 142.5 Instant BM25 Keyword Search & Offline Local Vector Proposer (scope change approved)
+- **`BibleSearchIndex`** (`apps/server/verse/bible-search-index.ts`): pure-TS inverted BM25 index over `OfflineBibleData` (built asynchronously in time slices via `buildAsync()` so it never blocks the event loop). Answers French/local keyword or phrase queries in milliseconds and returns only `KnownValidVerseIndex`-valid references.
+- **`OfflineVectorProposer`** (`apps/server/detector/offline-vector-proposer.ts`): pure-TS offline cosine-similarity vector search (L2-normalized char-trigram + stem-token TF-IDF sparse vectors, plus optional external float32 dense embedding pack support). Opt-in (default OFF), runs strictly on **final** transcripts, enforces cooldown and dominance thresholds, and is **ALWAYS suggestion-only** (`verse:pending`, never `verse:show`).
+
+### 142.6 Multi-Format Local Bible Importer (scope change approved)
+- **`parseImportedBible`** (`apps/server/verse/bible-importer.ts`) & **`CustomBibleStore`** (`apps/server/verse/custom-bible-source.ts`): auto-detects and parses **Zefania XML**, **OSIS XML**, **OpenSong XML**, and **FreeShow / ChurchOverlay JSON** (strict 15 MiB ceiling, rejects `<!DOCTYPE` / `<!ENTITY` to prevent XXE, validates every `(book, chapter, verse)` against `BOOK_CATALOG` + `KnownValidVerseIndex`).
+- Stores normalized `OfflineBibleData` + metadata atomically in `userData/bibles/` (bounded to 12 installed translations) and exposes each imported translation through the standard `VerseSource` interface.
+
+### 142.7 Loopback OSC & HTTP External Control Surface (scope change approved)
+- **`ExternalControlServer`** (`apps/server/control/external-control.ts`): opt-in, **default OFF**, bound strictly to `127.0.0.1` (never `0.0.0.0`).
+- Pure-Node **OSC 1.0 UDP receiver** (`node:dgram`, capped packet size 4 KiB) + **loopback HTTP JSON API** (`node:http`, max body 8 KiB, authenticated via constant-time `Authorization: Bearer <token>` or `X-ChurchOverlay-Token`).
+- Fixed command whitelist: `/churchoverlay/verse/clear`, `/churchoverlay/verse/next`, `/churchoverlay/verse/prev`, `/churchoverlay/verse/show`, `/churchoverlay/rundown/next`, `/churchoverlay/rundown/prev`, `/churchoverlay/mic/start`, `/churchoverlay/mic/stop`, `/churchoverlay/status`. Every command is schema-validated and delegates to `AppCore` — never bypasses `KnownValidVerseIndex` or `VerseSource` and never exposes secrets.
+
+### 142.8 On-Demand Release Update Checker (scope change approved)
+- **`checkForUpdates`** (`apps/desktop/main/update-checker.ts`): operator-triggered check against GitHub Releases (`https://api.github.com/repos/xtruck/ChurchOverlay-/releases/latest`, 8 s timeout). Strictly schema-validates tag name, SemVer comparison, and release URL (must start with `https://github.com/xtruck/ChurchOverlay-/releases/`), returning structured status (`up-to-date`, `update-available`, `error`) so the operator can open the official release page safely without auto-executing unverified binaries.
+
+### 142.9 Automated Overlay, Stage & Live Output Regression Suite
+- **`apps/overlay/public/output-regression.test.ts`**: deterministic VM-backed DOM test harness executing the actual shipped `apps/overlay/public/overlay.js`, `apps/stage/public/stage.js`, and `apps/live/public/live.js` scripts to verify fullscreen/lower-third layout rendering, `?bg=black` / `?fond=noir`, safe CSS `.vc-hl` highlighting with XSS payloads, bilingual display, stability-gated live captions, and read-only enforcement (overlay never emits commands).

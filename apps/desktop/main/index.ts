@@ -15,6 +15,17 @@ import { GetBibleVerseSource } from "../../server/verse/get-bible-verse-source"
 import { LocalizedVerseSource } from "../../server/verse/localized-verse-source"
 import { loadOfflineBibleData, OfflineVerseSource, type OfflineBibleData } from "../../server/verse/offline-verse-source"
 import { QuoteMatcher, type QuoteMatch } from "../../server/detector/quote-matcher"
+import { ReadingModeTracker } from "../../server/detector/reading-mode"
+import { OfflineVectorProposer, type VectorProposal } from "../../server/detector/offline-vector-proposer"
+import { BibleSearchIndex } from "../../server/verse/bible-search-index"
+import { CustomBibleStore } from "../../server/verse/custom-bible-source"
+import { MAX_BIBLE_IMPORT_BYTES } from "../../server/verse/bible-importer"
+import { normalizeChurchGlossary } from "../../server/asr/church-glossary"
+import { runPreServiceHealthCheck } from "../../server/core/health-check"
+import { ExternalControlServer, DEFAULT_CONTROL_HTTP_PORT, DEFAULT_OSC_PORT } from "../../server/control/external-control"
+import { exportSanitizedLogs } from "../../../packages/shared/log-export"
+import { renderQrSvg } from "../../../packages/shared/qr-svg"
+import { ALLOWED_RELEASE_URL_PREFIX, checkForUpdates } from "./update-checker"
 import { OfflineFallbackVerseSource } from "../../server/verse/offline-fallback-verse-source"
 import { GroqProvider } from "../../server/asr/groq-provider"
 import { DeepgramProvider } from "../../server/asr/deepgram-provider"
@@ -91,7 +102,102 @@ const REMOTE_HTTP_PORT = 8789
 // under dist/, not 3).
 const REPO_ROOT = join(__dirname, "..", "..", "..", "..")
 
-const logger = new Logger({ minLevel: "info" })
+// ARCHITECTURE.md section 142.3: bounded in-memory ring buffer of structured
+// JSONL logs so operators can export time-range-filtered, secret-scrubbed logs.
+const MAX_RECENT_LOG_LINES = 5000
+const recentLogLines: string[] = []
+const logger = new Logger({
+  minLevel: "info",
+  write: (line) => {
+    recentLogLines.push(line)
+    if (recentLogLines.length > MAX_RECENT_LOG_LINES) {
+      recentLogLines.splice(0, recentLogLines.length - MAX_RECENT_LOG_LINES)
+    }
+    process.stdout.write(line + "\n")
+  },
+})
+
+let customBibleStore: CustomBibleStore | null = null
+let externalControlServer: ExternalControlServer | null = null
+let sharedBibleSearch: { readonly data: OfflineBibleData; readonly index: BibleSearchIndex } | null = null
+let bibleSearchBuildPending = false
+let sharedVectorProposer: { readonly data: OfflineBibleData; readonly proposer: OfflineVectorProposer } | null = null
+let vectorProposerBuildPending = false
+
+function getCustomBibleStore(): CustomBibleStore {
+  if (!customBibleStore) {
+    customBibleStore = new CustomBibleStore(join(app.getPath("userData"), "bibles"))
+  }
+  return customBibleStore
+}
+
+function warmBibleSearchIndex(data: OfflineBibleData): void {
+  if (sharedBibleSearch?.data === data || bibleSearchBuildPending) return
+  bibleSearchBuildPending = true
+  setTimeout(() => {
+    BibleSearchIndex.buildAsync(data)
+      .then((index) => {
+        sharedBibleSearch = { data, index }
+        logger.info({ component: "main", event: "bible-search.ready", metadata: { verses: index.size } })
+      })
+      .catch((err: unknown) => {
+        logger.error({ component: "main", event: "bible-search.failed", error: err instanceof Error ? err.message : String(err) })
+      })
+      .finally(() => {
+        bibleSearchBuildPending = false
+      })
+  }, 50)
+}
+
+function lazyOfflineVectorProposer(data: OfflineBibleData): { propose(text: string): VectorProposal | null } {
+  if (sharedVectorProposer?.data !== data && !vectorProposerBuildPending) {
+    vectorProposerBuildPending = true
+    setTimeout(() => {
+      OfflineVectorProposer.buildAsync(data)
+        .then((proposer) => {
+          sharedVectorProposer = { data, proposer }
+          logger.info({ component: "main", event: "offline-vector.ready" })
+        })
+        .catch((err: unknown) => {
+          logger.error({ component: "main", event: "offline-vector.failed", error: err instanceof Error ? err.message : String(err) })
+        })
+        .finally(() => {
+          vectorProposerBuildPending = false
+        })
+    }, 100)
+  }
+  return { propose: (text) => (sharedVectorProposer?.data === data ? sharedVectorProposer.proposer.propose(text) : null) }
+}
+
+async function syncExternalControlServer(config: AppConfig): Promise<void> {
+  if (externalControlServer) {
+    await externalControlServer.stop().catch(() => {})
+    externalControlServer = null
+  }
+  if (!config.externalControlEnabled || !appCoreHandle || !currentTokens) return
+  const srv = new ExternalControlServer({
+    oscPort: config.externalControlOscPort ?? DEFAULT_OSC_PORT,
+    httpPort: config.externalControlHttpPort ?? DEFAULT_CONTROL_HTTP_PORT,
+    token: currentTokens.operatorToken,
+    handlers: appCoreHandle.externalControlHandlers,
+    onError: (err) => logger.warn({ component: "external-control", event: "error", error: scrubSecrets(err.message) }),
+  })
+  try {
+    await srv.start()
+    externalControlServer = srv
+    logger.info({
+      component: "external-control",
+      event: "started",
+      metadata: { oscPort: srv.oscPort, httpPort: srv.httpPort },
+    })
+  } catch (err) {
+    logger.error({
+      component: "external-control",
+      event: "start-failed",
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
+}
 
 let appCoreHandle: AppCoreHandle | null = null
 let staticServer: StaticServer | null = null
@@ -550,6 +656,11 @@ async function startServices(
     })
   }
   asrProvider = composed
+  if (config.churchGlossary && config.churchGlossary.length > 0) {
+    groqAsr?.setGlossaryTerms(config.churchGlossary)
+    deepgramAsr?.setGlossaryTerms(config.churchGlossary)
+  }
+  if (quoteSource) warmBibleSearchIndex(quoteSource)
   logger.info({ component: "main", event: "asr.plan", metadata: { ...plan, chain } })
 
   appCoreHandle = await startAppCore({
@@ -559,6 +670,11 @@ async function startServices(
     source: localizedVerseSource,
     logger,
     ...(quoteSource ? { quoteMatcher: lazyQuoteMatcher(quoteSource) } : {}),
+    ...(quoteSource ? { readingModeTracker: new ReadingModeTracker(quoteSource) } : {}),
+    readingModeEnabled: config.readingModeEnabled ?? false,
+    readingModeAutoShow: config.readingModeAutoShow ?? false,
+    ...(quoteSource ? { offlineVectorProposer: lazyOfflineVectorProposer(quoteSource) } : {}),
+    offlineVectorEnabled: config.offlineVectorEnabled ?? false,
     silenceGate: new SilenceGate({ threshold: getAudioProfileSettings(config.audioProfile).silenceThreshold }),
     adaptiveGain: new AdaptiveGain({ enabled: config.autoGain ?? true }),
     onAutoGainChanged: (enabled) => {
@@ -703,6 +819,8 @@ async function startServices(
   // ARCHITECTURE.md section 137: OBS control starts asynchronously and never
   // blocks startup or affects detection/overlay/NDI if OBS is absent or slow.
   getObsControl().configure(obsConfigFromAppConfig(config))
+  // ARCHITECTURE.md section 142.7: optional loopback OSC/HTTP control (default OFF).
+  await syncExternalControlServer(config)
 
   logger.info({
     component: "main",
@@ -876,6 +994,16 @@ ipcMain.handle("get-startup-status", async () => {
       ndi: ndiOutput?.getStatus() ?? { state: "disabled" as const },
       hallScreen: getHallScreenStatus(),
       obs: getObsControl().getStatus(),
+      readingModeEnabled: Boolean(activeConfig?.readingModeEnabled),
+      readingModeAutoShow: Boolean(activeConfig?.readingModeAutoShow),
+      offlineVectorEnabled: Boolean(activeConfig?.offlineVectorEnabled),
+      churchGlossary: activeConfig?.churchGlossary ?? [],
+      externalControl: {
+        enabled: Boolean(activeConfig?.externalControlEnabled),
+        listening: externalControlServer?.listening ?? false,
+        oscPort: externalControlServer?.oscPort ?? activeConfig?.externalControlOscPort ?? DEFAULT_OSC_PORT,
+        httpPort: externalControlServer?.httpPort ?? activeConfig?.externalControlHttpPort ?? DEFAULT_CONTROL_HTTP_PORT,
+      },
       organizationName,
       accentColor,
       asr: currentAsrStatus(),
@@ -1874,6 +2002,191 @@ ipcMain.handle("export-service-summary-pdf", async (_event, payload: unknown) =>
   }
 })
 
+// ARCHITECTURE.md section 142.1: Reading Mode Auto-Follow toggle
+ipcMain.handle("set-reading-mode", async (_event, payload: unknown) => {
+  const body = typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : {}
+  const enabled = Boolean(body.enabled)
+  const autoShow = Boolean(body.autoShow)
+  appCoreHandle?.setReadingMode(enabled, autoShow)
+  if (activeConfig) activeConfig = { ...activeConfig, readingModeEnabled: enabled, readingModeAutoShow: autoShow }
+  await getConfigStore().update((existing) => ({ ...existing, readingModeEnabled: enabled, readingModeAutoShow: autoShow }))
+  return { enabled, autoShow }
+})
+
+// ARCHITECTURE.md section 142.5: Offline local vector proposer toggle (suggestion-only)
+ipcMain.handle("set-offline-vector", async (_event, enabled: unknown) => {
+  const flag = Boolean(enabled)
+  appCoreHandle?.setOfflineVectorEnabled(flag)
+  if (activeConfig) activeConfig = { ...activeConfig, offlineVectorEnabled: flag }
+  await getConfigStore().update((existing) => ({ ...existing, offlineVectorEnabled: flag }))
+  return { enabled: flag }
+})
+
+// ARCHITECTURE.md section 142.5: Instant offline BM25 keyword search over local Bible
+ipcMain.handle("search-bible-keywords", async (_event, payload: unknown) => {
+  const body = typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : {}
+  const query = typeof body.query === "string" ? body.query.trim() : ""
+  const limit = typeof body.limit === "number" ? body.limit : 10
+  if (!query) return { hits: [] }
+  if (!sharedBibleSearch) {
+    const data = await getOfflineBibleData().catch(() => null)
+    if (data) {
+      const idx = await BibleSearchIndex.buildAsync(data)
+      sharedBibleSearch = { data, index: idx }
+    }
+  }
+  return { hits: sharedBibleSearch ? sharedBibleSearch.index.search(query, limit) : [] }
+})
+
+// ARCHITECTURE.md section 142.3: Church domain glossary (ASR boosting)
+ipcMain.handle("set-church-glossary", async (_event, rawTerms: unknown) => {
+  const terms = normalizeChurchGlossary(
+    typeof rawTerms === "string" || Array.isArray(rawTerms) ? (rawTerms as string | readonly string[]) : []
+  )
+  groqAsr?.setGlossaryTerms(terms)
+  deepgramAsr?.setGlossaryTerms(terms)
+  if (activeConfig) activeConfig = { ...activeConfig, churchGlossary: terms }
+  await getConfigStore().update((existing) => ({ ...existing, churchGlossary: terms }))
+  return { terms }
+})
+
+// ARCHITECTURE.md section 142.3: One-click pre-service health check
+ipcMain.handle("run-pre-service-health-check", async () => {
+  const displays = screen.getAllDisplays()
+  const primaryId = screen.getPrimaryDisplay().id
+  const externalDisplays = displays.filter((d) => d.id !== primaryId).length
+  const wsClients = appCoreHandle?.getWsClientLatency() ?? []
+  const viewerClients = wsClients.filter((c) => c.role === "viewer").length
+  return runPreServiceHealthCheck({
+    hasCloudAsrKey: Boolean(activeConfig?.groqApiKey || activeConfig?.deepgramApiKey),
+    localAsrReady: localAsr !== null,
+    offlineBibleLoaded: sharedBibleSearch !== null || offlineBibleDataPromise !== null,
+    bibleLookupProbe: localizedVerseSource
+      ? async () => (await localizedVerseSource!.getVerse({ book: "john", chapter: 3, verse: 16 })) !== null
+      : undefined,
+    wsRunning: appCoreHandle !== null,
+    overlayClients: viewerClients,
+    obsEnabled: Boolean(activeConfig?.obsEnabled),
+    obsConnected: obsControl?.getStatus().state === "CONNECTED",
+    externalDisplays,
+    externalControlEnabled: Boolean(activeConfig?.externalControlEnabled),
+    externalControlListening: externalControlServer?.listening ?? false,
+  })
+})
+
+// ARCHITECTURE.md section 142.3: Sanitized time-range diagnostic log export
+ipcMain.handle("export-sanitized-logs", async (_event, minutesRaw: unknown) => {
+  if (!dashboardWindow) throw new Error("Dashboard window unavailable.")
+  const minutes = typeof minutesRaw === "number" && Number.isFinite(minutesRaw) && minutesRaw > 0 ? Math.min(minutesRaw, 1440) : 60
+  const sinceMs = Date.now() - minutes * 60_000
+  const result = exportSanitizedLogs(recentLogLines.join("\n"), { sinceMs })
+  const dateStamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")
+  const saveResult = await dialog.showSaveDialog(dashboardWindow, {
+    defaultPath: `churchoverlay-logs-${dateStamp}.jsonl`,
+    filters: [{ name: "JSON Lines", extensions: ["jsonl", "log", "txt"] }],
+  })
+  if (saveResult.canceled || !saveResult.filePath) return { canceled: true as const }
+  await writeFile(saveResult.filePath, result.content, "utf8")
+  return { canceled: false as const, path: saveResult.filePath, lineCount: result.lineCount, truncated: result.truncated }
+})
+
+// ARCHITECTURE.md section 142.4: Offline pure-TS QR SVG generator for /live & /remote
+ipcMain.handle("generate-qr-svg", (_event, urlRaw: unknown) => {
+  const url = typeof urlRaw === "string" ? urlRaw.trim() : ""
+  if (!url || url.length > 270 || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+    throw new Error("Invalid URL for QR generation.")
+  }
+  return { svg: renderQrSvg(url) }
+})
+
+// ARCHITECTURE.md section 142.6: Multi-format local Bible importer
+ipcMain.handle("list-custom-bibles", async () => {
+  return { bibles: await getCustomBibleStore().list() }
+})
+
+ipcMain.handle("import-custom-bible", async () => {
+  if (!dashboardWindow) throw new Error("Dashboard window unavailable.")
+  const picked = await dialog.showOpenDialog(dashboardWindow, {
+    title: "Import Bible (Zefania / OSIS / OpenSong XML / JSON)",
+    properties: ["openFile"],
+    filters: [{ name: "Bible files", extensions: ["xml", "json", "xmm", "osis"] }],
+  })
+  if (picked.canceled || picked.filePaths.length === 0) return { canceled: true as const }
+  const filePath = picked.filePaths[0] as string
+  const fileStats = await stat(filePath)
+  if (fileStats.size > MAX_BIBLE_IMPORT_BYTES) {
+    return { canceled: false as const, error: "File exceeds the 15 MiB limit." }
+  }
+  try {
+    const raw = await readFile(filePath)
+    const fallbackName = filePath.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") ?? "Imported Bible"
+    const meta = await getCustomBibleStore().importFile(raw, fallbackName)
+    logger.info({ component: "main", event: "custom-bible.imported", metadata: { id: meta.id, verses: meta.verseCount, format: meta.format } })
+    return { canceled: false as const, bible: meta }
+  } catch (err) {
+    return { canceled: false as const, error: err instanceof Error ? err.message : "Could not parse Bible file." }
+  }
+})
+
+ipcMain.handle("remove-custom-bible", async (_event, idRaw: unknown) => {
+  const id = typeof idRaw === "string" ? idRaw.trim() : ""
+  const removed = await getCustomBibleStore().remove(id)
+  return { removed }
+})
+
+// ARCHITECTURE.md section 142.7: Loopback OSC & HTTP external control (Stream Deck / Companion)
+ipcMain.handle("get-external-control-status", () => {
+  return {
+    enabled: Boolean(activeConfig?.externalControlEnabled),
+    listening: externalControlServer?.listening ?? false,
+    oscPort: externalControlServer?.oscPort ?? activeConfig?.externalControlOscPort ?? DEFAULT_OSC_PORT,
+    httpPort: externalControlServer?.httpPort ?? activeConfig?.externalControlHttpPort ?? DEFAULT_CONTROL_HTTP_PORT,
+  }
+})
+
+ipcMain.handle("set-external-control", async (_event, payload: unknown) => {
+  const body = typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : {}
+  const enabled = Boolean(body.enabled)
+  const oscPort =
+    typeof body.oscPort === "number" && Number.isInteger(body.oscPort) && body.oscPort >= 1024 && body.oscPort <= 65535
+      ? body.oscPort
+      : DEFAULT_OSC_PORT
+  const httpPort =
+    typeof body.httpPort === "number" && Number.isInteger(body.httpPort) && body.httpPort >= 1024 && body.httpPort <= 65535
+      ? body.httpPort
+      : DEFAULT_CONTROL_HTTP_PORT
+  const updated = await getConfigStore().update((existing) => ({
+    ...existing,
+    externalControlEnabled: enabled,
+    externalControlOscPort: oscPort,
+    externalControlHttpPort: httpPort,
+  }))
+  if (updated) {
+    activeConfig = updated
+    await syncExternalControlServer(updated)
+  }
+  return {
+    enabled,
+    listening: externalControlServer?.listening ?? false,
+    oscPort: externalControlServer?.oscPort ?? oscPort,
+    httpPort: externalControlServer?.httpPort ?? httpPort,
+  }
+})
+
+// ARCHITECTURE.md section 142.8: On-demand release update checker
+ipcMain.handle("check-for-updates", async () => {
+  return checkForUpdates({ currentVersion: app.getVersion() })
+})
+
+ipcMain.handle("open-release-url", async (_event, urlRaw: unknown) => {
+  const url = typeof urlRaw === "string" ? urlRaw.trim() : ""
+  if (!url.startsWith(ALLOWED_RELEASE_URL_PREFIX)) {
+    throw new Error("Refusing to open untrusted release URL.")
+  }
+  await shell.openExternal(url)
+  return { ok: true }
+})
+
 ipcMain.handle("get-session-history", () => {
   return appCoreHandle?.getSessionHistory() ?? []
 })
@@ -2167,6 +2480,11 @@ async function shutdown(): Promise<void> {
   ndiWindow?.destroy()
   ndiWindow = null
   closeHallScreenWindow()
+  if (externalControlServer) {
+    const ext = externalControlServer
+    externalControlServer = null
+    await ext.stop().catch(() => {})
+  }
   obsControl?.stop()
   obsControl = null
   const core = appCoreHandle

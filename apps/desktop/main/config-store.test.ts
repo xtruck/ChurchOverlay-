@@ -691,3 +691,30 @@ test("ConfigStore (section 137): OBS settings round-trip with encrypted password
     await assert.rejects(store.load(), /invalid obsPort/)
   })
 })
+
+test("ConfigStore (section 142): glossary, reading mode, offline vector, external control and custom Bible round-trip", async () => {
+  await withTempDir(async (dir) => {
+    const path = join(dir, "config.json")
+    const store = new ConfigStore(path, new FakeSecretCodec())
+    await store.save({
+      ...SAMPLE_CONFIG,
+      churchGlossary: ["Pasteur Marc", "Sanctification"],
+      readingModeEnabled: true,
+      readingModeAutoShow: false,
+      offlineVectorEnabled: true,
+      externalControlEnabled: true,
+      externalControlOscPort: 8791,
+      externalControlHttpPort: 8792,
+      activeCustomBibleId: "semeur-test",
+    })
+    const loaded = await store.load()
+    assert.deepEqual(loaded?.churchGlossary, ["Pasteur Marc", "Sanctification"])
+    assert.equal(loaded?.readingModeEnabled, true)
+    assert.equal(loaded?.readingModeAutoShow, false)
+    assert.equal(loaded?.offlineVectorEnabled, true)
+    assert.equal(loaded?.externalControlEnabled, true)
+    assert.equal(loaded?.externalControlOscPort, 8791)
+    assert.equal(loaded?.externalControlHttpPort, 8792)
+    assert.equal(loaded?.activeCustomBibleId, "semeur-test")
+  })
+})
