@@ -191,3 +191,32 @@ All use fake completers; nothing here calls the real Anthropic API (see "Not aut
 - Prompts for cleanup, semantic suggestions, copilot and service extras have never been run against the live Anthropic API; a wrong prompt fails soft and would silently do nothing.
 - The `set-ai-feature` IPC handler and the service-extras dialog / PNG rendering live in the Electron main process and are not exercised by `npm test`.
 - Suggestion-timing limits (20 s detection hold, 60 s cooldown) use `Date.now()` directly, so their exact boundaries are not tested.
+
+### Rundown persistence, OBS control, and pipeline follow-ups (ARCHITECTURE.md sections 136-138)
+
+| Behavior | Covered by |
+|---|---|
+| Rundown persistence: round trip, missing file, corrupt/invalid/oversized quarantine, 200-scene / 1 MiB bounds, serialized concurrent saves, snapshot isolation, write-failure recovery | `rundown-store.test.ts` |
+| Restored rundown standby (scene list restored, live cursor stays null until operator steps in) and non-blocking write failure logging/reporting | `rundown-controller.test.ts`, `app-core.test.ts` |
+| OBS control (deterministic `FakeObsServer`, no real OBS required): official v5 SHA-256 auth vector, valid/invalid state transitions, auth failure stops reconnect, malformed/oversized/unknown frames dropped, bounded reconnect exhaustion, unknown scene rejected, password never logged, failed/timed-out switch never retried, Tier 2 scene follow (off by default, single switch, revert only if app scene live, manual OBS change never reverted) | `obs-control.test.ts`, `config-store.test.ts`, `app-core.test.ts` |
+| Section 138 follow-ups: overlap-only Groq seam dedup & empty-remainder drop, logged stale transcripts after failover, `handleAudioFrame` utterance-end flush after `sendAudio` error, `lastAssembledText` reset, superseded `mic:start` lifecycle guard | `groq-provider.test.ts`, `failover-provider.test.ts`, `app-core.test.ts` |
+
+### Manual OBS Studio checklist (not automated — requires a real OBS desktop session)
+
+1. In OBS Studio (28+), open **Tools → WebSocket Server Settings**, enable the WebSocket server on port `4455` (loopback), and set a password.
+2. In ChurchOverlay **Settings → OBS Scene Control**, enter port `4455`, enter the password, enable **Connect to OBS**, and click **Save & connect**. Verify status shows **Connected** with the current OBS program scene and lists OBS's scenes.
+3. Click another scene in ChurchOverlay and confirm OBS switches program scene immediately without affecting streaming/recording state.
+4. Enable **Auto scene follow (verses)**, pick a **Scene when verse is shown** and **Scene when cleared**, show a verse (confirm OBS switches once), then clear it (confirm OBS switches back).
+5. Show a verse again, switch scene manually inside OBS, then clear the verse in ChurchOverlay — confirm OBS stays on the scene you picked manually.
+6. Enter a wrong password and click **Save & connect** — confirm an authentication error is shown, no infinite reconnect loop occurs, and the password does not appear in logs.
+
+### Operator Console Pro Pack (ARCHITECTURE.md section 141)
+
+| Behavior | Covered by |
+|---|---|
+| Auto-display guardrails: 15 s manual-override pause routing to pending, 90 s duplicate cooldown, immediate reset on `verse:clear`, bounded history | `auto-display-guard.test.ts`, `app-core.test.ts` |
+| Close-window confirmation policy when microphone is live vs idle or quitting | `close-guard.test.ts` |
+| Optional `highlight` validation (`<= 200` chars, control-char rejection) on `verse:override` / `verse:show` and end-to-end propagation | `action-registry.test.ts`, `app-core.test.ts` |
+| Hall Screen 2nd-monitor display selection (external preference, explicit `displayId`, primary fallback) and summary formatting | `hall-screen.test.ts` |
+| Service summary print HTML escaping (XSS-safe) and pure-Node `.docx` extraction (stored & deflate ZIP, XML entities, zip-bomb / malformed / encrypted rejection) | `summary-document.test.ts` |
+| EN/FR key parity, placeholder parity, and HTML/JS usage for all new dashboard strings | `i18n.test.ts` |

@@ -14,6 +14,10 @@
   const params = new URLSearchParams(window.location.search)
   const natureBackgroundVideo = document.getElementById("nature-background-video")
   const natureBackgroundRequested = params.get("background") === "nature"
+  // ARCHITECTURE.md section 141.3: solid opaque black background for hall projectors / dedicated PCs.
+  if (params.get("bg") === "black" || params.get("fond") === "noir") {
+    document.documentElement.classList.add("bg-black")
+  }
   const isGalleryPreview = new URLSearchParams(window.location.hash.slice(1)).get("token") === "gallery"
   let galleryNatureBackgroundRequested = false
   // The token is in the URL fragment (#token=..., never sent to a server); ?token= is the older form.
@@ -329,10 +333,16 @@
 
   // Verse text is written ONLY through textContent / text nodes, one span per
   // reveal unit (AGENTS.md section 20, SECURITY.md: never innerHTML).
-  function renderWords(el, text) {
+  // ARCHITECTURE.md section 141.2: optional `highlight` emphasizes matching
+  // words via CSS class only — never injects or alters verse text.
+  function renderWords(el, text, highlight) {
     el.textContent = ""
     const units = Motion.splitRevealUnits(text)
     const cap = units.length ? Motion.splitDropCap(units[0]) : null
+    const hl = typeof highlight === "string" ? highlight.trim() : ""
+    const hlStart = hl.length > 0 ? text.toLowerCase().indexOf(hl.toLowerCase()) : -1
+    const hlEnd = hlStart >= 0 ? hlStart + hl.length : -1
+    let cursor = 0
     const frag = document.createDocumentFragment()
     if (cap) {
       // Decorative copy of the initial for the manuscript design (hidden by
@@ -345,8 +355,13 @@
     }
     units.forEach((unit, i) => {
       if (i > 0) frag.appendChild(document.createTextNode(" "))
+      const foundAt = text.indexOf(unit, cursor)
+      const unitStart = foundAt >= 0 ? foundAt : cursor
+      const unitEnd = unitStart + unit.length
+      cursor = unitEnd
+      const isHighlighted = hlStart >= 0 && unitEnd > hlStart && unitStart < hlEnd
       const w = document.createElement("span")
-      w.className = "vc-w"
+      w.className = isHighlighted ? "vc-w vc-hl" : "vc-w"
       if (i === 0 && cap) {
         const src = document.createElement("span")
         src.className = "vc-capsrc"
@@ -368,7 +383,7 @@
     textEl.lang = primaryLanguage
     textEl.dataset.language = primaryLanguage
     verseEl.classList.toggle("bilingual", Boolean(verse.secondary))
-    wordEls = renderWords(textEl, String(verse.text))
+    wordEls = renderWords(textEl, String(verse.text), verse.highlight)
     refEl.textContent = formatVerseReference(verse)
 
     if (verse.secondary) {

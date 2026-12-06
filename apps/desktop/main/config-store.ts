@@ -144,6 +144,17 @@ export type AppConfig = {
    * Absent → use the default bible-api.com. Must be a valid HTTPS URL.
    */
   readonly customBibleApiUrl?: string
+  /**
+   * ARCHITECTURE.md section 137: optional OBS control over local obs-websocket v5.
+   * Absent means disabled. Password is encrypted at rest via safeStorage, never
+   * exposed to renderers.
+   */
+  readonly obsEnabled?: boolean
+  readonly obsPort?: number
+  readonly obsPassword?: string
+  readonly obsSceneFollowEnabled?: boolean
+  readonly obsVerseScene?: string
+  readonly obsNormalScene?: string
 }
 
 type StoredConfig = {
@@ -181,6 +192,12 @@ type StoredConfig = {
   readonly overlayTemplate?: string
   readonly overlayStyle?: unknown
   readonly customBibleApiUrl?: string
+  readonly obsEnabled?: boolean
+  readonly obsPort?: number
+  readonly obsPasswordEncrypted?: string
+  readonly obsSceneFollowEnabled?: boolean
+  readonly obsVerseScene?: string
+  readonly obsNormalScene?: string
 }
 
 /**
@@ -287,6 +304,12 @@ export class ConfigStore {
       ...(config.overlayTemplate === undefined ? {} : { overlayTemplate: config.overlayTemplate }),
       ...(config.overlayStyle === undefined ? {} : { overlayStyle: normalizeOverlayStyleSettings(config.overlayStyle) }),
       ...(config.customBibleApiUrl === undefined ? {} : { customBibleApiUrl: config.customBibleApiUrl }),
+      ...(config.obsEnabled === undefined ? {} : { obsEnabled: config.obsEnabled }),
+      ...(config.obsPort === undefined ? {} : { obsPort: config.obsPort }),
+      ...(config.obsPassword ? { obsPasswordEncrypted: this.codec.encrypt(config.obsPassword).toString("base64") } : {}),
+      ...(config.obsSceneFollowEnabled === undefined ? {} : { obsSceneFollowEnabled: config.obsSceneFollowEnabled }),
+      ...(config.obsVerseScene === undefined ? {} : { obsVerseScene: config.obsVerseScene }),
+      ...(config.obsNormalScene === undefined ? {} : { obsNormalScene: config.obsNormalScene }),
     }
 
     await mkdir(dirname(this.filePath), { recursive: true })
@@ -343,6 +366,12 @@ export class ConfigStore {
       overlayTemplate,
       overlayStyle,
       customBibleApiUrl,
+      obsEnabled,
+      obsPort,
+      obsPasswordEncrypted,
+      obsSceneFollowEnabled,
+      obsVerseScene,
+      obsNormalScene,
     } = stored
 
     if (
@@ -433,6 +462,27 @@ export class ConfigStore {
     if (customBibleApiUrl !== undefined && !customBibleApiUrl.startsWith("https://")) {
       throw new Error(`ConfigStore: ${this.filePath} customBibleApiUrl must be an HTTPS URL`)
     }
+    if (obsEnabled !== undefined && typeof obsEnabled !== "boolean") {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid obsEnabled`)
+    }
+    if (
+      obsPort !== undefined &&
+      (typeof obsPort !== "number" || !Number.isInteger(obsPort) || obsPort < 1 || obsPort > 65535)
+    ) {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid obsPort`)
+    }
+    if (obsPasswordEncrypted !== undefined && typeof obsPasswordEncrypted !== "string") {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid obsPasswordEncrypted`)
+    }
+    if (obsSceneFollowEnabled !== undefined && typeof obsSceneFollowEnabled !== "boolean") {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid obsSceneFollowEnabled`)
+    }
+    if (obsVerseScene !== undefined && typeof obsVerseScene !== "string") {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid obsVerseScene`)
+    }
+    if (obsNormalScene !== undefined && typeof obsNormalScene !== "string") {
+      throw new Error(`ConfigStore: ${this.filePath} has an invalid obsNormalScene`)
+    }
 
     return {
       groqApiKey: this.codec.decrypt(Buffer.from(groqApiKeyEncrypted, "base64")),
@@ -485,6 +535,14 @@ export class ConfigStore {
       overlayTemplate: (overlayTemplate as string | undefined) ?? "classic",
       ...(overlayStyle === undefined ? {} : { overlayStyle: normalizeOverlayStyleSettings(overlayStyle) }),
       ...(customBibleApiUrl === undefined ? {} : { customBibleApiUrl }),
+      ...(obsEnabled === undefined ? {} : { obsEnabled }),
+      ...(obsPort === undefined ? {} : { obsPort }),
+      ...(typeof obsPasswordEncrypted === "string"
+        ? { obsPassword: this.codec.decrypt(Buffer.from(obsPasswordEncrypted, "base64")) }
+        : {}),
+      ...(obsSceneFollowEnabled === undefined ? {} : { obsSceneFollowEnabled }),
+      ...(obsVerseScene === undefined ? {} : { obsVerseScene }),
+      ...(obsNormalScene === undefined ? {} : { obsNormalScene }),
     }
   }
 }

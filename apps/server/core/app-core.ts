@@ -33,6 +33,7 @@ import { generateUlid } from "../../../packages/shared/ulid"
 import type { Logger } from "../../../packages/shared/logger"
 import { scrubSecrets } from "../../../packages/shared/logger"
 import { InterpreterEchoGuard, guessSpokenLanguage } from "./interpreter-echo-guard"
+import { AutoDisplayGuard } from "./auto-display-guard"
 import { SuggestionArbiter, suggestionKey } from "./suggestion-arbiter"
 import { CallBudget, type TextCompleter } from "../ai/claude-client"
 import type { AiHelpersStatus, AiHelpersStatusSource } from "../ai/guarded-text-completer"
@@ -72,6 +73,7 @@ import { parseSermonPrep, type SermonPrepParseOutcome, type SermonPrepResult } f
 import { GlossaryDetector } from "../glossary/glossary-detector"
 import { SessionRecorder, type SessionEntry } from "./session-recorder"
 import type { SessionHistoryStore, SessionHistoryEntry } from "./session-history-store"
+import type { RundownStore } from "./rundown-store"
 import { AudioFrameSequenceTracker } from "../audio/audio-frame-sequence"
 import { AdaptiveGain } from "../audio/adaptive-gain"
 import { MicHealthMonitor } from "../audio/mic-health"
@@ -150,6 +152,13 @@ export type StartAppCoreOptions = {
   /** Called when the operator toggles auto-gain, so the host can persist it. */
   readonly onAutoGainChanged?: (enabled: boolean) => void
   /**
+   * Optional (ARCHITECTURE.md section 137): fired after a validated verse
+   * transitions from hidden -> visible or visible -> hidden on screen.
+   * AppCore knows nothing about OBS; the desktop main process wires this
+   * to ObsControl for opt-in Tier 2 scene follow.
+   */
+  readonly onVerseVisibilityChanged?: (visible: boolean, correlationId?: string) => void
+  /**
    * Optional (ARCHITECTURE.md section 60) — when absent, media commands
    * are handled gracefully (logged, no-op) rather than crashing or being
    * silently unhandled; existing callers that predate Phase 2 need no
@@ -167,6 +176,14 @@ export type StartAppCoreOptions = {
    * unless the Electron main process constructs and loads one.
    */
   readonly sessionHistoryStore?: SessionHistoryStore
+  /**
+   * Optional (ARCHITECTURE.md section 136) — persists the rundown scene list
+   * across restarts. Only the scene list is restored at startup (never the
+   * live cursor, so nothing appears on screen without an operator action).
+   */
+  readonly rundownStore?: RundownStore
+  /** Optional hook called if persisting a rundown fails (logged too; never blocks rundown:load). */
+  readonly onRundownPersistError?: (error: Error) => void
   /**
    * Optional (ARCHITECTURE.md section 65.4) — called after a voice-
    * triggered "switch to french"/"english only"/"switch to bilingual"
@@ -275,6 +292,9 @@ export type StartAppCoreOptions = {
    * real default.
    */
   readonly sermonNotesIntervalMs?: number
+  /** Optional (ARCHITECTURE.md section 141.1): override guard timings for Auto mode (tests shorten these). */
+  readonly autoManualOverridePauseMs?: number
+  readonly autoDuplicateCooldownMs?: number
   /**
    * Optional (ARCHITECTURE.md section 67.2, widened to unconditional in
    * section 82.1) — how long ANY shown verse stays on screen before the
@@ -376,6 +396,10 @@ export type AppCoreHandle = {
   getSermonPrep(): SermonPrepResult | null
   /** Forgets the import and removes its books from the planned-book bias. */
   clearSermonPrep(): void
+  /** ARCHITECTURE.md section 136: the currently loaded or restored rundown scene list, if any. */
+  getSavedRundown(): Rundown | null
+  /** ARCHITECTURE.md section 141.1: true while mic capture/ASR is active (used by close guard). */
+  isMicRunning(): boolean
   stop(): Promise<void>
 }
 
@@ -428,6 +452,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
   const serviceHealth = new ServiceHealthLog()
   let lastBroadcastEcho: EchoWarning | null = null
   const sessionHistoryStore = options.sessionHistoryStore
+  const rundownStore = options.rundownStore
   const glossaryDetector = new GlossaryDetector()
   const definitionClearMs = options.definitionClearMs ?? 12000
   let definitionClearTimer: ReturnType<typeof setTimeout> | null = null
@@ -493,6 +518,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
   // section 60.5), since it would show something visibly wrong rather than
   // just nothing.
   let lastShownVerse: VerseShowPayload | null = null
+  let verseVisible = false
 
   // Ordering for verse lookups that finish after the world moved on. Every
   // path that fetches a verse and then puts it on screen takes a ticket
@@ -767,7 +793,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     )
   }
 
-  function showVerse(verse: Verse, trigger: VerseTrigger, correlationId?: string): void {
+  function showVerse(verse: Verse, trigger: VerseTrigger, correlationId?: string, highlight?: string): void {
     // The operator (override, navigation, rundown) took control: whatever is
     // detected next is intentional, never an interpreter's echo.
     if (trigger !== "detected") interpreterEchoGuard.forget()
@@ -780,7 +806,8 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     if ("setCurrentVerseRef" in asr && typeof asr.setCurrentVerseRef === "function") {
       (asr as { setCurrentVerseRef: (ref: string | null) => void }).setCurrentVerseRef(refStr)
     }
-    const payload: VerseShowPayload = { ...verse, trigger }
+    const cleanHighlight = typeof highlight === "string" && highlight.trim().length > 0 ? highlight.trim() : undefined
+    const payload: VerseShowPayload = { ...verse, trigger, ...(cleanHighlight ? { highlight: cleanHighlight } : {}) }
     lastShownVerse = payload
     const timestamp = Date.now()
     // ARCHITECTURE.md section 65.8: recorded here (not the detection-only
@@ -806,6 +833,10 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
       correlationId,
       payload,
     })
+    if (!verseVisible) {
+      verseVisible = true
+      options.onVerseVisibilityChanged?.(true, correlationId)
+    }
     // ARCHITECTURE.md section 67 / 82.1 / invariant 25: every trigger
     // funnels through here, so this is the one place that needs to know
     // about verse auto-clear. Widened in section 82.1 from "only while a
@@ -843,6 +874,10 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
       correlationId,
       payload: null,
     })
+    if (verseVisible) {
+      verseVisible = false
+      options.onVerseVisibilityChanged?.(false, correlationId)
+    }
   }
 
   /**
@@ -852,10 +887,10 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
    * showVerse() directly via activateScene() below, since the rundown
    * cursor is already correctly positioned and must not re-pause itself).
    */
-  function broadcastVerse(verse: Verse, trigger: VerseTrigger, correlationId?: string): void {
+  function broadcastVerse(verse: Verse, trigger: VerseTrigger, correlationId?: string, highlight?: string): void {
     const rundownState = rundownController.interrupt()
     if (rundownState) broadcastRundownState(rundownState, correlationId)
-    showVerse(verse, trigger, correlationId)
+    showVerse(verse, trigger, correlationId, highlight)
   }
 
   /**
@@ -933,6 +968,13 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
   // detection is displayed. Applies to live detection only — manual
   // overrides, voice navigation and rundown scenes never pass through here.
   const interpreterEchoGuard = new InterpreterEchoGuard()
+  // ARCHITECTURE.md section 141.1: operator-safety guardrails in Auto mode —
+  // holds auto-detections as pending briefly after a manual override so the
+  // operator's choice is not overwritten, and suppresses rapid duplicates.
+  const autoDisplayGuard = new AutoDisplayGuard({
+    manualOverridePauseMs: options.autoManualOverridePauseMs,
+    duplicateCooldownMs: options.autoDuplicateCooldownMs,
+  })
 
   function deliverDetectedVerses(verses: readonly Verse[], transcript: TranscriptResult): void {
     for (const verse of verses) {
@@ -964,7 +1006,28 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
         })
         continue
       }
-      const delivery = verseConfirmationMode === "review" ? "pending" : "screen"
+      let delivery: "pending" | "screen" = verseConfirmationMode === "review" ? "pending" : "screen"
+      if (delivery === "screen") {
+        const decision = autoDisplayGuard.evaluateAutoShow(verse.reference)
+        if (decision.action === "suppress") {
+          logger.info({
+            component: "app-core",
+            event: "verse.auto-guard-suppressed",
+            correlationId: transcript.correlationId,
+            metadata: { reason: decision.reason, ageMs: decision.ageMs },
+          })
+          continue
+        }
+        if (decision.action === "hold-pending") {
+          logger.info({
+            component: "app-core",
+            event: "verse.auto-guard-held",
+            correlationId: transcript.correlationId,
+            metadata: { reason: decision.reason, remainingMs: decision.remainingMs },
+          })
+          delivery = "pending"
+        }
+      }
       if (delivery === "pending") {
         suggestionArbiter.noteDetectedWaiting()
         broadcastPendingVerse(verse, transcript.correlationId)
@@ -1529,6 +1592,10 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
   let previewQueued: WsMessage | null = null
   // True between a successful mic:start and mic:stop. Gates the health and echo observers.
   let micRunning = false
+  // Monotonic lifecycle counter so a mic:start resolving after a newer mic:stop
+  // cannot flip micRunning back to true or leave ASR running (section 138).
+  let micLifecycleSeq = 0
+  let micDesiredRunning = false
   let micSequenceSessionActive = false
   const audioFrameSequence = new AudioFrameSequenceTracker()
   let micSessionId: string | null = null
@@ -1617,7 +1684,9 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
 
   async function handleCommand(message: WsMessage, role: WsRole): Promise<void> {
     switch (message.type) {
-      case "mic:start":
+      case "mic:start": {
+        const startSeq = ++micLifecycleSeq
+        micDesiredRunning = true
         // ARCHITECTURE.md section 76: a fresh threshold for THIS room,
         // right before THIS session, rather than one fixed global
         // constant guessed from a single past measurement (section
@@ -1631,6 +1700,8 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
         adaptiveGain.reset()
         micHealth.reset()
         micHealthAudioMs = 0
+        transcriptAssembler.reset()
+        lastAssembledText = ""
         audioFrameSequence.reset()
         micSessionId = generateUlid()
         lastSequenceAnomalyLogTime = 0
@@ -1640,16 +1711,37 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
         try {
           await asr.start()
         } catch (error) {
-          micSequenceSessionActive = false
+          if (micLifecycleSeq === startSeq) {
+            micSequenceSessionActive = false
+            micDesiredRunning = false
+          }
           throw error
+        }
+        if (stopped || micLifecycleSeq !== startSeq) {
+          if (!micDesiredRunning) {
+            await asr.stop().catch((err) => {
+              logger.warn({
+                component: "app-core",
+                event: "mic.superseded-start-stop-failed",
+                error: err instanceof Error ? err.message : String(err),
+              })
+            })
+          }
+          logger.info({ component: "app-core", event: "mic.start-superseded" })
+          return
         }
         micRunning = true
         logger.info({ component: "app-core", event: "mic.started" })
         return
+      }
 
-      case "mic:stop":
+      case "mic:stop": {
         // Section 132: nothing is being heard any more; a warning must not outlive the mic.
+        ++micLifecycleSeq
+        micDesiredRunning = false
         micRunning = false
+        transcriptAssembler.reset()
+        lastAssembledText = ""
         const endedMicSessionId = micSequenceSessionActive ? micSessionId : null
         micSequenceSessionActive = false
         serviceHealth.closeMic(Date.now())
@@ -1674,9 +1766,13 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
           metadata: silenceGate.getMetrics(),
         })
         return
+      }
 
       case "verse:clear":
         interpreterEchoGuard.forget()
+        autoDisplayGuard.noteClear()
+        transcriptAssembler.reset()
+        lastAssembledText = ""
         supersedeInFlightDisplay()
         broadcastVerseClear(message.correlationId)
         return
@@ -1689,7 +1785,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
         // validateWsMessage (book/chapter/verse types are correct), but
         // shape isn't existence: it still goes through resolveVerse()
         // exactly like a detected reference would.
-        const payload = message.payload as VerseReference
+        const payload = message.payload as VerseReference & { highlight?: string }
         // Same book-id normalization the detector applies (trim, collapse
         // whitespace, lowercase): a typed "John" must reach the source as
         // "john", or the exact-match French source returns null and
@@ -1697,9 +1793,11 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
         // Quick entry ("jn", "1co", "jean"): resolveQuickBook only picks the catalog book;
         // the known-valid index check below still decides whether the verse exists.
         const reference: VerseReference = {
-          ...payload,
           book: resolveQuickBook(payload.book) ?? payload.book.trim().replace(/\s+/g, " ").toLowerCase(),
+          chapter: payload.chapter,
+          verse: payload.verse,
         }
+        const highlight = typeof payload.highlight === "string" ? payload.highlight.trim() : undefined
         // The known-valid index is the hallucination guard for EVERY path to
         // the screen. Without it a typed "john 3:16-30" or chapter 3.5 went
         // straight to the Bible API.
@@ -1720,7 +1818,8 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
         }
         if (verse) {
           markIntentApplied(ticket)
-          broadcastVerse(verse, "override", message.correlationId)
+          autoDisplayGuard.noteManualOverride()
+          broadcastVerse(verse, "override", message.correlationId, highlight)
           logCorrectionCandidateIfRecentNearMiss(reference, message.correlationId)
         } else {
           logger.info({
@@ -1927,6 +2026,18 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
           await activateScene(state, message.correlationId)
           prefetchRundownVerses(rundown, message.correlationId)
           applyPlannedBooks(rundown)
+          // ARCHITECTURE.md section 136: persist after successful load without
+          // blocking live scene activation; a write error is logged and reported.
+          rundownStore?.save(rundown).catch((err) => {
+            const error = err instanceof Error ? err : new Error(String(err))
+            logger.error({
+              component: "app-core",
+              event: "rundown.persist-failed",
+              correlationId: message.correlationId,
+              error: error.message,
+            })
+            options.onRundownPersistError?.(error)
+          })
         } else {
           logger.info({
             component: "app-core",
@@ -2389,12 +2500,15 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
         // right after a detected reference recombined with it and
         // re-showed the OLD verse instead of advancing to the next one).
         transcriptAssembler.reset()
+        lastAssembledText = ""
       } else {
         const assembledText = transcriptAssembler.push({
           text: transcript.text,
           timestamp: transcript.timestamp,
         })
-        if (assembledText && assembledText !== transcript.text && assembledText !== lastAssembledText) {
+        if (!assembledText) {
+          lastAssembledText = ""
+        } else if (assembledText !== transcript.text && assembledText !== lastAssembledText) {
           lastAssembledText = assembledText
           resolveTranscriptVerses(
             { ...transcript, text: assembledText },
@@ -2593,6 +2707,19 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     })
   }
 
+  // ARCHITECTURE.md section 136: restore persisted scene list in standby
+  // (cursor stays null so nothing appears on screen until the operator steps in).
+  const restoredRundown = rundownStore?.get() ?? null
+  if (restoredRundown && rundownController.restore(restoredRundown)) {
+    applyPlannedBooks(restoredRundown)
+    prefetchRundownVerses(restoredRundown)
+    logger.info({
+      component: "app-core",
+      event: "rundown.restored",
+      metadata: { rundownId: restoredRundown.id, scenes: restoredRundown.scenes.length },
+    })
+  }
+
   await wsServer.ready
   logger.info({ component: "app-core", event: "started", metadata: { port: wsServer.port } })
 
@@ -2678,8 +2805,17 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
       pushPlannedBooks()
       logger.info({ component: "app-core", event: "sermon-prep.cleared" })
     },
+    getSavedRundown() {
+      return rundownController.getRundown()
+    },
+    isMicRunning() {
+      return micRunning
+    },
     async stop() {
       stopped = true
+      ++micLifecycleSeq
+      micDesiredRunning = false
+      micRunning = false
       if (definitionClearTimer) clearTimeout(definitionClearTimer)
       if (sermonNotesTimer) clearInterval(sermonNotesTimer)
       aiSuggestions?.stop()
@@ -2703,6 +2839,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
         })
       })
       await wsServer.close()
+      await rundownStore?.flush?.()
       logger.info({ component: "app-core", event: "stopped" })
     },
   }

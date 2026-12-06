@@ -1170,3 +1170,69 @@ test("GroqProvider: transcription requests never overlap and transcripts keep th
   assert.deepEqual(results.map((r) => r.text), ["chunk 1", "chunk 2", "chunk 3"])
   assert.deepEqual(results.map((r) => r.sequence), [1, 2, 3])
 })
+
+// ARCHITECTURE.md section 138: seam deduplication must run ONLY when the
+// previous flush actually retained overlap audio (8s max-cap flush), not on
+// ordinary non-overlapping chunks — otherwise repeating a reference strips it
+// and emits an empty final.
+test("GroqProvider: non-overlapping chunks preserve a deliberately repeated reference verbatim", async () => {
+  const provider = new GroqProvider({
+    apiKey: "test-key",
+    chunkDurationMs: 1000,
+    fetchImpl: fakeFetch(() => jsonResponse({ text: "Jean 3 verset 16" })),
+  })
+  const results: TranscriptResult[] = []
+  provider.onTranscript((r) => results.push(r))
+
+  await provider.start()
+  await provider.sendAudio(oneSecondFrame(0))
+  await provider.sendAudio(oneSecondFrame(1))
+
+  assert.deepEqual(results.map((r) => r.text), ["Jean 3 verset 16", "Jean 3 verset 16"])
+})
+
+test("GroqProvider: an overlapping 8s flush still deduplicates repeated seam words and drops an all-overlap empty remainder", async () => {
+  const responses = [
+    "Ouvrez vos bibles dans Jean chapitre trois",
+    "Jean chapitre trois verset seize",
+  ]
+  let idx = 0
+  const provider = new GroqProvider({
+    apiKey: "test-key",
+    chunkDurationMs: 20_000, // force 8s max-cap overlap flush
+    fetchImpl: fakeFetch(() => jsonResponse({ text: responses[idx++] ?? "" })),
+  })
+  const results: TranscriptResult[] = []
+  provider.onTranscript((r) => results.push(r))
+
+  await provider.start()
+  for (let i = 0; i < 8; i++) await provider.sendAudio(oneSecondFrame(i)) // 8s -> flushWithOverlap
+  await provider.sendAudio(oneSecondFrame(8))
+  await provider.stop() // flushes overlap + 1s
+
+  assert.deepEqual(results.map((r) => r.text), [
+    "Ouvrez vos bibles dans Jean chapitre trois",
+    "verset seize",
+  ])
+})
+
+test("GroqProvider: if overlap deduplication consumes the entire next chunk, no empty final is emitted", async () => {
+  const responses = [
+    "Lisons ensemble Jean chapitre trois",
+    "Jean chapitre trois",
+  ]
+  let idx = 0
+  const provider = new GroqProvider({
+    apiKey: "test-key",
+    chunkDurationMs: 20_000,
+    fetchImpl: fakeFetch(() => jsonResponse({ text: responses[idx++] ?? "" })),
+  })
+  const results: TranscriptResult[] = []
+  provider.onTranscript((r) => results.push(r))
+
+  await provider.start()
+  for (let i = 0; i < 8; i++) await provider.sendAudio(oneSecondFrame(i))
+  await provider.stop()
+
+  assert.deepEqual(results.map((r) => r.text), ["Lisons ensemble Jean chapitre trois"])
+})

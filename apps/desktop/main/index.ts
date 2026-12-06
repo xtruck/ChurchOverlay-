@@ -1,8 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, safeStorage, shell } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, safeStorage, screen, shell } from "electron"
 import { randomBytes } from "node:crypto"
 import { cpus, networkInterfaces } from "node:os"
 import { join } from "node:path"
-import { stat, writeFile } from "node:fs/promises"
+import { stat, readFile, writeFile } from "node:fs/promises"
 import { startAppCore, type AppCoreHandle } from "../../server/core/app-core"
 import type { SessionEntry } from "../../server/core/session-recorder"
 import { buildServiceHealthReport } from "../../server/core/service-health"
@@ -30,8 +30,15 @@ import { LocalAsrInstaller, LOCAL_MODELS, type LocalAsrInstallState, type LocalM
 import { FasterWhisperInstaller, type FasterWhisperInstallState } from "./faster-whisper-installer"
 import { SermonNotesGenerator } from "../../server/ai/sermon-notes-generator"
 import { buildServiceSummaryInput, SERVICE_SUMMARY_SYSTEM_PROMPT } from "../../server/ai/service-summary"
+import {
+  buildSummaryPrintHtml,
+  extractSermonPrepTextFromDocx,
+  MAX_DOCX_COMPRESSED_BYTES,
+  MAX_SUMMARY_PRINT_CHARS,
+} from "../../server/ai/summary-document"
 import { MediaImportError, MediaLibrary, isTitleErrorCode } from "../../server/media/media-library"
 import { SessionHistoryStore } from "../../server/core/session-history-store"
+import { RundownStore } from "../../server/core/rundown-store"
 import {
   ConfigStore,
   DISPLAY_MODES,
@@ -46,8 +53,12 @@ import type { DisplayMode, MediaCueKind, VerseConfirmationMode, VerseLayout, Ver
 import { checkDroppedPath, inferMediaKind, deriveTitleFromFilename } from "./media-import"
 import { isAllowedNavigation, isExternalHttpsUrl } from "./navigation-guard"
 import { Logger, scrubSecrets } from "../../../packages/shared/logger"
+import { generateUlid } from "../../../packages/shared/ulid"
 import { NDIOutput, type PaintSource } from "./ndi-output"
 import { createNdiWindow } from "./ndi-window"
+import { DEFAULT_OBS_PORT, isValidObsPort, ObsControl, type ObsControlConfig } from "./obs-control"
+import { closePromptCopy, shouldPromptBeforeClose } from "./close-guard"
+import { buildHallScreenUrl, pickHallDisplay, type HallDisplayInfo, type HallScreenStatus } from "./hall-screen"
 import { PALETTES } from "../../server/overlay/palettes"
 import { BRAND_NAME_SIZE, BRAND_SCALE, BRAND_TEXT_MAX } from "../../server/overlay/overlay-style"
 import { OVERLAY_BRAND_FONTS, OVERLAY_CARD_DESIGNS, OVERLAY_PALETTE_GROUPS, OVERLAY_TRANSITIONS } from "../../../packages/contracts/overlay-style"
@@ -86,10 +97,12 @@ let appCoreHandle: AppCoreHandle | null = null
 let staticServer: StaticServer | null = null
 let remoteStaticServer: StaticServer | null = null
 let dashboardWindow: BrowserWindow | null = null
+let forceQuitConfirmed = false
 let currentTokens: { operatorToken: string; viewerToken: string } | null = null
 let configStore: ConfigStore | null = null
 let mediaLibrary: MediaLibrary | null = null
 let sessionHistoryStore: SessionHistoryStore | null = null
+let rundownStore: RundownStore | null = null
 let localizedVerseSource: LocalizedVerseSource | null = null
 let asrProvider: GroqProvider | DeepgramProvider | LocalWhisperProvider | FailoverAsrProvider | null = null
 // The concrete providers behind asrProvider, kept so each gets the language
@@ -133,7 +146,60 @@ let currentFrenchTranslation = "ls1910"
 let currentOverlayTemplate = "classic"
 let ndiWindow: BrowserWindow | null = null
 let ndiOutput: NDIOutput | null = null
+let hallScreenWindow: BrowserWindow | null = null
+let hallScreenDisplayId: number | null = null
+let obsControl: ObsControl | null = null
 const logNdi = (event: string, error?: string): void => logger.error({ component: "ndi", event, error })
+
+function obsConfigFromAppConfig(config: AppConfig): ObsControlConfig {
+  return {
+    enabled: config.obsEnabled ?? false,
+    port: config.obsPort ?? DEFAULT_OBS_PORT,
+    password: config.obsPassword ?? "",
+    sceneFollowEnabled: config.obsSceneFollowEnabled ?? false,
+    verseScene: config.obsVerseScene ?? "",
+    normalScene: config.obsNormalScene ?? "",
+  }
+}
+
+function getObsControl(): ObsControl {
+  if (!obsControl) {
+    obsControl = new ObsControl({ logger })
+  }
+  return obsControl
+}
+
+function listHallDisplays(): HallDisplayInfo[] {
+  const primaryId = screen.getPrimaryDisplay().id
+  return screen.getAllDisplays().map((d, index) => ({
+    id: d.id,
+    label: d.label || `Display ${index + 1}`,
+    width: d.bounds.width,
+    height: d.bounds.height,
+    x: d.bounds.x,
+    y: d.bounds.y,
+    primary: d.id === primaryId,
+  }))
+}
+
+function getHallScreenStatus(): HallScreenStatus {
+  const displays = listHallDisplays()
+  const active = Boolean(hallScreenWindow && !hallScreenWindow.isDestroyed())
+  return {
+    active,
+    displayId: active ? hallScreenDisplayId : (pickHallDisplay(displays)?.id ?? null),
+    displays,
+    hallUrl: currentOverlayUrl ? buildHallScreenUrl(currentOverlayUrl) : null,
+  }
+}
+
+function closeHallScreenWindow(): void {
+  if (hallScreenWindow && !hallScreenWindow.isDestroyed()) {
+    hallScreenWindow.destroy()
+  }
+  hallScreenWindow = null
+  hallScreenDisplayId = null
+}
 
 let activeConfig: AppConfig | null = null
 
@@ -458,6 +524,7 @@ async function startServices(
     composed = new FailoverAsrProvider({
       primary: providers[id]!,
       secondary: composed,
+      logger,
       // A streaming socket either works or it doesn't: fail over on any
       // error. A batch provider only after sustained 429s or sustained
       // network errors (GroqProvider signals both the same way).
@@ -506,11 +573,17 @@ async function startServices(
           })
         })
     },
+    // ARCHITECTURE.md section 137 (Tier 2): main process wires validated verse
+    // visibility to OBS scene follow; AppCore knows nothing about OBS.
+    onVerseVisibilityChanged: (visible, correlationId) => {
+      void obsControl?.onVerseVisibilityChanged(visible, correlationId)
+    },
     host: wsHost,
     port: WS_PORT,
     tokens: currentTokens,
     mediaLibrary: mediaLibrary ?? undefined,
     sessionHistoryStore: sessionHistoryStore ?? undefined,
+    rundownStore: rundownStore ?? undefined,
     verseConfirmationMode: config.verseConfirmationMode,
     organizationName: config.organizationName,
     accentColor: config.accentColor,
@@ -627,6 +700,10 @@ async function startServices(
     }
   }
 
+  // ARCHITECTURE.md section 137: OBS control starts asynchronously and never
+  // blocks startup or affects detection/overlay/NDI if OBS is absent or slow.
+  getObsControl().configure(obsConfigFromAppConfig(config))
+
   logger.info({
     component: "main",
     event: "services.started",
@@ -717,6 +794,30 @@ function createDashboardWindow(): void {
 
   dashboardWindow.loadFile(join(REPO_ROOT, "apps", "desktop", "renderer", "index.html"))
 
+  // ARCHITECTURE.md section 141.1: confirm before closing while the mic is live
+  // so an accidental click mid-service cannot silently kill detection.
+  dashboardWindow.on("close", (event) => {
+    if (!dashboardWindow) return
+    if (!shouldPromptBeforeClose({ micRunning: Boolean(appCoreHandle?.isMicRunning()), forceQuit: forceQuitConfirmed })) {
+      return
+    }
+    event.preventDefault()
+    const copy = closePromptCopy(activeConfig?.uiLanguage ?? "en")
+    const choice = dialog.showMessageBoxSync(dashboardWindow, {
+      type: "warning",
+      buttons: [copy.cancelLabel, copy.quitLabel],
+      defaultId: 0,
+      cancelId: 0,
+      title: copy.title,
+      message: copy.message,
+      detail: copy.detail,
+    })
+    if (choice === 1) {
+      forceQuitConfirmed = true
+      dashboardWindow.close()
+    }
+  })
+
   dashboardWindow.on("closed", () => {
     dashboardWindow = null
   })
@@ -773,9 +874,12 @@ ipcMain.handle("get-startup-status", async () => {
       frenchTranslation: currentFrenchTranslation,
       overlayTemplate: currentOverlayTemplate,
       ndi: ndiOutput?.getStatus() ?? { state: "disabled" as const },
+      hallScreen: getHallScreenStatus(),
+      obs: getObsControl().getStatus(),
       organizationName,
       accentColor,
       asr: currentAsrStatus(),
+      savedRundown: appCoreHandle.getSavedRundown(),
     }
   }
   return { ready: false, uiLanguage, ndi: { state: "disabled" as const }, organizationName, accentColor }
@@ -1080,6 +1184,131 @@ ipcMain.handle("clear-brand-logo", () => getOverlayStyleController().clearLogo()
 
 /** Cheap read for the dashboard's NDI status line (no config load, unlike get-startup-status). */
 ipcMain.handle("get-ndi-status", () => ndiOutput?.getStatus() ?? { state: "disabled" as const })
+
+// ARCHITECTURE.md section 141.3: dedicated Hall Screen (2nd-monitor projector)
+// loading the same read-only viewer overlay URL with ?bg=black and ZERO preload.
+ipcMain.handle("get-hall-screen-status", () => getHallScreenStatus())
+
+ipcMain.handle("set-hall-screen", async (_event, payload: unknown) => {
+  if (typeof payload !== "object" || payload === null) {
+    throw new Error("Invalid hall screen payload.")
+  }
+  const body = payload as Record<string, unknown>
+  if (typeof body.enabled !== "boolean") {
+    throw new Error("Invalid hall screen enabled flag.")
+  }
+  if (body.displayId !== undefined && body.displayId !== null && typeof body.displayId !== "number") {
+    throw new Error("Invalid hall screen displayId.")
+  }
+  if (!body.enabled) {
+    closeHallScreenWindow()
+    return getHallScreenStatus()
+  }
+  if (!currentOverlayUrl) {
+    throw new Error("Services are not started yet.")
+  }
+  const displays = listHallDisplays()
+  const chosen = pickHallDisplay(displays, typeof body.displayId === "number" ? body.displayId : null)
+  if (!chosen) {
+    throw new Error("No display available for Hall Screen.")
+  }
+
+  closeHallScreenWindow()
+  const win = new BrowserWindow({
+    x: chosen.x,
+    y: chosen.y,
+    width: chosen.width,
+    height: chosen.height,
+    frame: false,
+    fullscreen: true,
+    autoHideMenuBar: true,
+    backgroundColor: "#000000",
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  })
+  win.setMenuBarVisibility(false)
+  hallScreenWindow = win
+  hallScreenDisplayId = chosen.id
+  win.on("closed", () => {
+    if (hallScreenWindow === win) {
+      hallScreenWindow = null
+      hallScreenDisplayId = null
+    }
+  })
+  await win.loadURL(buildHallScreenUrl(currentOverlayUrl))
+  return getHallScreenStatus()
+})
+
+// ARCHITECTURE.md section 137: OBS control IPC (desktop-only, named handlers,
+// no raw IPC, password never returned to renderer).
+ipcMain.handle("get-obs-status", () => getObsControl().getStatus())
+
+ipcMain.handle("set-obs-config", async (_event, payload: unknown) => {
+  if (typeof payload !== "object" || payload === null) {
+    throw new Error("Invalid OBS config payload.")
+  }
+  const body = payload as Record<string, unknown>
+  if (body.enabled !== undefined && typeof body.enabled !== "boolean") {
+    throw new Error("Invalid OBS enabled value.")
+  }
+  if (body.port !== undefined && !isValidObsPort(body.port)) {
+    throw new Error("Invalid OBS WebSocket port (1-65535).")
+  }
+  if (body.password !== undefined && body.password !== null && typeof body.password !== "string") {
+    throw new Error("Invalid OBS password value.")
+  }
+  if (body.sceneFollowEnabled !== undefined && typeof body.sceneFollowEnabled !== "boolean") {
+    throw new Error("Invalid OBS sceneFollowEnabled value.")
+  }
+  if (body.verseScene !== undefined && typeof body.verseScene !== "string") {
+    throw new Error("Invalid OBS verseScene value.")
+  }
+  if (body.normalScene !== undefined && typeof body.normalScene !== "string") {
+    throw new Error("Invalid OBS normalScene value.")
+  }
+  if (body.reconnect !== undefined && typeof body.reconnect !== "boolean") {
+    throw new Error("Invalid OBS reconnect value.")
+  }
+
+  const saved = await getConfigStore().update((existing) => {
+    const nextPassword: string | undefined =
+      body.password === undefined
+        ? existing.obsPassword
+        : body.password === null || body.password === ""
+          ? undefined
+          : (body.password as string)
+    const next: AppConfig = {
+      ...existing,
+      obsEnabled: body.enabled !== undefined ? (body.enabled as boolean) : (existing.obsEnabled ?? false),
+      obsPort: body.port !== undefined ? (body.port as number) : (existing.obsPort ?? DEFAULT_OBS_PORT),
+      ...(nextPassword ? { obsPassword: nextPassword } : {}),
+      obsSceneFollowEnabled:
+        body.sceneFollowEnabled !== undefined
+          ? (body.sceneFollowEnabled as boolean)
+          : (existing.obsSceneFollowEnabled ?? false),
+      obsVerseScene: body.verseScene !== undefined ? (body.verseScene as string).trim() : (existing.obsVerseScene ?? ""),
+      obsNormalScene: body.normalScene !== undefined ? (body.normalScene as string).trim() : (existing.obsNormalScene ?? ""),
+    }
+    if (!nextPassword) delete (next as { obsPassword?: string }).obsPassword
+    return next
+  })
+
+  if (!saved) {
+    throw new Error("Services are not started yet.")
+  }
+  if (activeConfig) activeConfig = saved
+  return getObsControl().configure(obsConfigFromAppConfig(saved), body.reconnect === true)
+})
+
+ipcMain.handle("obs-set-scene", async (_event, payload: unknown) => {
+  if (typeof payload !== "string" || payload.length === 0) {
+    throw new Error("Invalid OBS scene name.")
+  }
+  return await getObsControl().setScene(payload, generateUlid())
+})
 
 ipcMain.handle("set-ndi-enabled", async (_event, payload: unknown) => {
   if (typeof payload !== "boolean") throw new Error("Invalid ndiEnabled value.")
@@ -1569,6 +1798,82 @@ ipcMain.handle("clear-sermon-prep", () => {
   appCoreHandle?.clearSermonPrep()
 })
 
+// ARCHITECTURE.md section 141.4: import sermon notes from .txt / .md / .docx
+// via native file dialog (host path never returned to renderer; bounded <= 5 MiB).
+ipcMain.handle("import-sermon-prep-file", async () => {
+  if (!appCoreHandle || !dashboardWindow) throw new Error("Services are not started yet.")
+  const picked = await dialog.showOpenDialog(dashboardWindow, {
+    properties: ["openFile"],
+    filters: [{ name: "Sermon notes", extensions: ["txt", "md", "docx"] }],
+  })
+  if (picked.canceled || picked.filePaths.length === 0) return { canceled: true as const }
+  const filePath = picked.filePaths[0] as string
+  const info = await stat(filePath)
+  if (info.size > MAX_DOCX_COMPRESSED_BYTES) {
+    return { canceled: false as const, error: "File exceeds the 5 MiB limit." }
+  }
+  const lower = filePath.toLowerCase()
+  let text: string
+  try {
+    if (lower.endsWith(".docx")) {
+      text = extractSermonPrepTextFromDocx(await readFile(filePath))
+    } else {
+      text = await readFile(filePath, "utf8")
+    }
+  } catch (err) {
+    return { canceled: false as const, error: err instanceof Error ? err.message : String(err) }
+  }
+  const trimmed = text.slice(0, 20_000)
+  const outcome = appCoreHandle.importSermonPrep(trimmed)
+  return { canceled: false as const, text: trimmed, outcome }
+})
+
+// ARCHITECTURE.md section 141.4: export edited/generated service summary to PDF
+// via Electron's built-in printToPDF() on a hidden sandboxed window (zero new deps).
+ipcMain.handle("export-service-summary-pdf", async (_event, payload: unknown) => {
+  if (!appCoreHandle || !dashboardWindow) throw new Error("Services are not started yet.")
+  if (typeof payload !== "object" || payload === null) throw new Error("Invalid summary PDF payload.")
+  const body = payload as Record<string, unknown>
+  const summaryText = typeof body.summaryText === "string" ? body.summaryText.trim() : ""
+  if (!summaryText || summaryText.length > MAX_SUMMARY_PRINT_CHARS) {
+    return { canceled: false as const, error: "Summary text is empty or too long." }
+  }
+  const dateStamp = new Date().toISOString().slice(0, 10)
+  const saveResult = await dialog.showSaveDialog(dashboardWindow, {
+    defaultPath: `service-summary-${dateStamp}.pdf`,
+    filters: [{ name: "PDF", extensions: ["pdf"] }],
+  })
+  if (saveResult.canceled || !saveResult.filePath) return { canceled: true as const }
+
+  const language = activeConfig?.uiLanguage ?? "en"
+  const html = buildSummaryPrintHtml({
+    title: typeof body.title === "string" && body.title.trim() ? body.title.trim() : (language === "fr" ? "Résumé de la prédication" : "Service Summary"),
+    organizationName: activeConfig?.organizationName,
+    dateLabel: dateStamp,
+    summaryText,
+    verses: appCoreHandle.getSessionEntries(),
+    language,
+  })
+
+  const printWin = new BrowserWindow({
+    show: false,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
+  })
+  try {
+    await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+    const pdfBytes = await printWin.webContents.printToPDF({ printBackground: true, pageSize: "A4" })
+    await writeFile(saveResult.filePath, pdfBytes)
+    logger.info({ component: "main", event: "service-summary.pdf-exported" })
+    return { canceled: false as const, path: saveResult.filePath }
+  } finally {
+    if (!printWin.isDestroyed()) printWin.destroy()
+  }
+})
+
 ipcMain.handle("get-session-history", () => {
   return appCoreHandle?.getSessionHistory() ?? []
 })
@@ -1861,6 +2166,9 @@ async function shutdown(): Promise<void> {
   })
   ndiWindow?.destroy()
   ndiWindow = null
+  closeHallScreenWindow()
+  obsControl?.stop()
+  obsControl = null
   const core = appCoreHandle
   appCoreHandle = null
   await core?.stop().catch((err) => {
@@ -1968,6 +2276,25 @@ app.whenReady().then(async () => {
     logger.warn({
       component: "main",
       event: "session-history.load-failed",
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
+
+  // ARCHITECTURE.md section 136: restore saved rundown scene list (never live cursor).
+  rundownStore = new RundownStore({ rundownDir: app.getPath("userData") })
+  try {
+    const report = await rundownStore.load()
+    if (report.quarantinedPath) {
+      logger.warn({
+        component: "main",
+        event: "rundown.load-recovered",
+        metadata: { loaded: report.loaded, quarantined: true },
+      })
+    }
+  } catch (err) {
+    logger.warn({
+      component: "main",
+      event: "rundown.load-failed",
       error: err instanceof Error ? err.message : String(err),
     })
   }

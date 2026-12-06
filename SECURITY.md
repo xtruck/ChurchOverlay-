@@ -26,8 +26,8 @@ as a bug.
 
 4. **Tokens are encrypted at rest.**
    `ConfigStore` (`apps/desktop/main/config-store.ts`) encrypts the Groq, Deepgram and
-   Anthropic API keys (the latter two optional) and both WS tokens via Electron's
-   `safeStorage` before writing `config.json`. The app
+   Anthropic API keys, the optional OBS WebSocket password (`obsPasswordEncrypted`),
+   and both WS tokens via Electron's `safeStorage` before writing `config.json`. The app
    refuses to start if `safeStorage.isEncryptionAvailable()` is false rather than
    falling back to plaintext.
 
@@ -202,6 +202,9 @@ as a bug.
     option the final transcript text goes to Groq, which already receives the audio.
     (ARCHITECTURE.md sections 121, 123-126.)
 
+
+23. **Optional OBS control is loopback-only, authenticates via challenge/response, and can only switch validated program scenes.**
+    `ObsControl` (`apps/desktop/main/obs-control.ts`) runs only in the Electron main process (never in the renderer or web server), connects exclusively to `127.0.0.1` on a validated port (default `4455`), and is disabled by default. When OBS requires authentication, `ObsControl` computes the obs-websocket v5 SHA-256/base64 challenge response without sending the plaintext password; the password is stored encrypted via `safeStorage` (`obsPasswordEncrypted`), never returned over IPC (the renderer sees only `hasPassword: boolean`), and never logged. Every inbound OBS frame is capped at `256 KiB` and schema-validated (at most `200` scenes, names `1..256` chars); malformed/oversized/unknown frames are dropped and logged. Only `GetSceneList` and `SetCurrentProgramScene` are ever sent — streaming, recording, source/filter/audio edits, and studio-mode transitions have no code path — and `setScene()` rejects any name absent from the last validated scene list. No public WebSocket action is added. (ARCHITECTURE.md section 137.)
 
 ## Known, deliberate trade-offs
 

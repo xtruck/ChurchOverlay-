@@ -1,4 +1,5 @@
 import type { AsrProvider, AudioFrame, TranscriptResult } from "../../../packages/contracts"
+import type { Logger } from "../../../packages/shared/logger"
 
 type ContextAwareProvider = AsrProvider & {
   setCurrentVerseRef?(reference: string | null): void
@@ -50,6 +51,8 @@ export type FailoverAsrProviderOptions = {
   readonly secondaryLabel?: string
   /** Only honored with trigger "primary-error". Absent = manual return only. */
   readonly autoReturn?: AutoReturnOptions
+  /** Optional structured logger so late transcripts dropped after failover are observable (section 138). */
+  readonly logger?: Logger
 }
 
 /**
@@ -62,6 +65,7 @@ export class FailoverAsrProvider implements AsrProvider {
   private readonly secondary: ContextAwareProvider
   private readonly trigger: FailoverTrigger
   readonly secondaryLabel: string
+  private readonly logger?: Logger
   private activeProvider: ContextAwareProvider
   private currentVerseRef: string | null = null
   private plannedBookIds: readonly string[] = []
@@ -83,6 +87,7 @@ export class FailoverAsrProvider implements AsrProvider {
     this.secondary = options.secondary
     this.trigger = options.trigger ?? "sustained-rate-limit"
     this.secondaryLabel = options.secondaryLabel ?? "Deepgram"
+    this.logger = options.logger
     this.activeProvider = this.primary
     this.autoReturn =
       options.autoReturn && this.trigger === "primary-error"
@@ -96,9 +101,11 @@ export class FailoverAsrProvider implements AsrProvider {
 
     this.primary.onTranscript((result) => {
       if (this.activeProvider === this.primary) this.transcriptCallback?.(result)
+      else this.logDroppedTranscript("primary", result)
     })
     this.secondary.onTranscript((result) => {
       if (this.activeProvider === this.secondary) this.transcriptCallback?.(result)
+      else this.logDroppedTranscript("secondary", result)
     })
     this.primary.onError?.((error) => {
       if (this.activeProvider !== this.primary) return
@@ -309,6 +316,19 @@ export class FailoverAsrProvider implements AsrProvider {
   /** "primary" or "secondary" — which side is carrying audio right now (dashboard diagnostics). */
   activeSide(): "primary" | "secondary" {
     return this.activeProvider === this.secondary ? "secondary" : "primary"
+  }
+
+  /** ARCHITECTURE.md section 138: a late transcript from the inactive side is dropped observably, never silently. */
+  private logDroppedTranscript(side: "primary" | "secondary", result: TranscriptResult): void {
+    const entry = {
+      component: "asr",
+      event: "asr.stale-transcript-dropped",
+      correlationId: result.correlationId,
+      sequence: result.sequence,
+      metadata: { side, state: result.state, textLength: result.text.length },
+    }
+    if (result.state === "final") this.logger?.warn(entry)
+    else this.logger?.debug(entry)
   }
 
   private failOverQuietly(): void {

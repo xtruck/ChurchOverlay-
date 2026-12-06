@@ -11,6 +11,7 @@ import { RegexDetector } from "../detector/regex-detector"
 import { correctTranscription } from "../asr/transcription-corrector"
 import { SilenceGate } from "../audio/silence-gate"
 import { SessionHistoryStore } from "./session-history-store"
+import { MAX_RUNDOWN_SCENES, RundownStore } from "./rundown-store"
 import { KnownValidVerseIndex } from "../verse/known-valid-verse-index"
 import { MediaLibrary } from "../media/media-library"
 import { encodeAudioFrame } from "../../../packages/shared/audio-frame-codec"
@@ -5897,6 +5898,450 @@ test("AppCore (announced chapter): a sentence that names another chapter's missi
     await new Promise((resolve) => setTimeout(resolve, 400))
     assert.equal(shown.length, 1, "nothing may be shown for Isaiah 4:8, and above all not John 3:8")
     viewerSocket.close()
+  } finally {
+    await app.stop()
+  }
+})
+
+// ARCHITECTURE.md section 138: verify remaining unverified pipeline findings.
+test("AppCore (section 138): handleAudioFrame still flushes end-of-utterance when sendAudio throws", async () => {
+  class ThrowingUtteranceAsr extends FakeAsrProvider {
+    utteranceEnds = 0
+    override async sendAudio(): Promise<void> {
+      throw new Error("transient send failure")
+    }
+    async onUtteranceEnd(): Promise<void> {
+      this.utteranceEnds += 1
+    }
+  }
+  const asr = new ThrowingUtteranceAsr()
+  const app = await startAppCore({
+    asr,
+    detector: new RegexDetector(),
+    index: new KnownValidVerseIndex(),
+    source: new StubVerseSource({}),
+    logger: silentLogger(),
+    port: 0,
+    tokens: TOKENS,
+    silenceGate: new SilenceGate({ threshold: 100, hangoverMs: 10 }),
+  })
+  try {
+    const socket = await connect(app.wsServer.port, TOKENS.operatorToken)
+    // Frame 1: loud speech opens hangover (10 ms).
+    socket.send(encodeAudioFrame({ samples: Int16Array.from(new Array(160).fill(5000)), sampleRate: 16000, sequence: 1 }))
+    // Frame 2: quiet frame (10 ms) expires hangover — forwarded=true AND utteranceEnded=true.
+    socket.send(encodeAudioFrame({ samples: Int16Array.from(new Array(160).fill(0)), sampleRate: 16000, sequence: 2 }))
+    await waitFor(() => asr.utteranceEnds === 1)
+    assert.equal(asr.utteranceEnds, 1)
+    socket.close()
+  } finally {
+    await app.stop()
+  }
+})
+
+test("AppCore (section 138): a repeated byte-identical assembled reference is not suppressed after clear", async () => {
+  const echoSource: VerseSource = {
+    getVerse: async (reference: VerseReference) => makeVerse(reference, `text of ${reference.book} ${reference.chapter}:${reference.verse}`),
+  }
+  const asr = new FakeAsrProvider()
+  const app = await startAppCore({
+    asr,
+    detector: new RegexDetector(),
+    index: new KnownValidVerseIndex(),
+    source: echoSource,
+    logger: silentLogger(),
+    port: 0,
+    tokens: TOKENS,
+  })
+  try {
+    const operatorSocket = await connect(app.wsServer.port, TOKENS.operatorToken)
+    const viewerSocket = await connect(app.wsServer.port, TOKENS.viewerToken)
+    const shown: Verse[] = []
+    viewerSocket.on("message", (data) => {
+      const message = JSON.parse(data.toString()) as WsMessage
+      if (message.type === "verse:show") shown.push(message.payload as Verse)
+    })
+
+    const t0 = Date.now()
+    // Book-only + chapter/verse: resolved solely through TranscriptAssembler (no announced chapter).
+    asr.emitTranscript({ id: "01A", correlationId: "C1", sequence: 1, text: "dans le livre de Jean", state: "final", timestamp: t0 })
+    asr.emitTranscript({ id: "01B", correlationId: "C2", sequence: 2, text: "chapitre 3 verset 16", state: "final", timestamp: t0 + 500 })
+    await waitFor(() => shown.length === 1)
+    assert.deepEqual(shown[0]?.reference, { book: "john", chapter: 3, verse: 16 })
+
+    // Operator clears the screen (also resets echo guard).
+    const cleared = waitForMessage(viewerSocket)
+    operatorSocket.send(JSON.stringify({ id: "01C", type: "verse:clear", timestamp: Date.now(), payload: null }))
+    await cleared
+
+    // Same split reference spoken again later must still resolve and show.
+    const t1 = t0 + 40_000
+    asr.emitTranscript({ id: "01D", correlationId: "C3", sequence: 3, text: "dans le livre de Jean", state: "final", timestamp: t1 })
+    asr.emitTranscript({ id: "01E", correlationId: "C4", sequence: 4, text: "chapitre 3 verset 16", state: "final", timestamp: t1 + 500 })
+    await waitFor(() => shown.length === 2)
+    assert.deepEqual(shown[1]?.reference, { book: "john", chapter: 3, verse: 16 })
+
+    operatorSocket.close()
+    viewerSocket.close()
+  } finally {
+    await app.stop()
+  }
+})
+
+test("AppCore (section 138): mic:stop during a pending mic:start does not leave micRunning true or ASR running", async () => {
+  let releaseStart: (() => void) | null = null
+  const startGate = new Promise<void>((resolve) => { releaseStart = resolve })
+  class GatedStartAsr extends FakeAsrProvider {
+    readonly lifecycle: string[] = []
+    override async start(): Promise<void> {
+      this.startCalls += 1
+      this.lifecycle.push("start-begin")
+      await startGate
+      this.lifecycle.push("start-end")
+    }
+    override async stop(): Promise<void> {
+      this.stopCalls += 1
+      this.lifecycle.push("stop")
+    }
+  }
+  const lines: Array<{ event: string }> = []
+  const logger = new Logger({ minLevel: "info", write: (line) => lines.push(JSON.parse(line) as { event: string }) })
+  const asr = new GatedStartAsr()
+  const app = await startAppCore({
+    asr,
+    detector: new RegexDetector(),
+    index: new KnownValidVerseIndex(),
+    source: new StubVerseSource({}),
+    logger,
+    port: 0,
+    tokens: TOKENS,
+  })
+  try {
+    const socket = await connect(app.wsServer.port, TOKENS.operatorToken)
+    socket.send(JSON.stringify({ id: "01A", type: "mic:start", timestamp: Date.now(), payload: null }))
+    await waitFor(() => asr.startCalls === 1)
+
+    // Operator stops while asr.start() is still connecting.
+    socket.send(JSON.stringify({ id: "01B", type: "mic:stop", timestamp: Date.now(), payload: null }))
+    await waitFor(() => asr.stopCalls === 1)
+
+    // Now the late asr.start() finishes.
+    releaseStart!()
+    await waitFor(() => lines.some((l) => l.event === "mic.start-superseded" || l.event === "mic.started"))
+
+    assert.equal(lines.some((l) => l.event === "mic.started"), false, "superseded start must not report mic.started")
+    assert.equal(asr.lifecycle.at(-1), "stop", "ASR must end stopped after a superseded start resolves")
+    socket.close()
+  } finally {
+    await app.stop()
+  }
+})
+
+// ARCHITECTURE.md section 136: rundown persistence across restarts.
+test("AppCore (section 136): rundown:load persists the scene list; restart restores the list without restoring the live cursor", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "churchoverlay-appcore-rundown-"))
+  try {
+    const rundown: Rundown = {
+      id: "01PERSISTED",
+      title: "Sunday Service",
+      scenes: [
+        { kind: "announcement", title: "Welcome", body: "Glad you're here." },
+        { kind: "verse", reference: { book: "john", chapter: 3, verse: 16 } },
+      ],
+    }
+
+    const store1 = new RundownStore({ rundownDir: dir })
+    await store1.load()
+    const app1 = await startAppCore({
+      asr: new FakeAsrProvider(),
+      detector: new RegexDetector(),
+      index: new KnownValidVerseIndex(),
+      source: new StubVerseSource({ john: makeVerse({ book: "john", chapter: 3, verse: 16 }, "For God so loved...") }),
+      logger: silentLogger(),
+      port: 0,
+      tokens: TOKENS,
+      rundownStore: store1,
+    })
+    try {
+      const op = await connect(app1.wsServer.port, TOKENS.operatorToken)
+      const viewer = await connect(app1.wsServer.port, TOKENS.viewerToken)
+      const loadedMsgs = waitForMessages(viewer, 2)
+      op.send(JSON.stringify({ id: "01A", type: "rundown:load", timestamp: Date.now(), payload: { rundown } }))
+      await loadedMsgs
+      // Advance to scene 1 before restart to prove cursor is NOT restored.
+      const nextMsgs = waitForMessages(viewer, 2)
+      op.send(JSON.stringify({ id: "01B", type: "scene:next", timestamp: Date.now(), payload: null }))
+      await nextMsgs
+      await waitFor(() => store1.get()?.id === "01PERSISTED")
+      op.close()
+      viewer.close()
+    } finally {
+      await app1.stop()
+    }
+
+    // Restart with a fresh RundownStore + AppCore.
+    const store2 = new RundownStore({ rundownDir: dir })
+    const report = await store2.load()
+    assert.equal(report.loaded, true)
+    const app2 = await startAppCore({
+      asr: new FakeAsrProvider(),
+      detector: new RegexDetector(),
+      index: new KnownValidVerseIndex(),
+      source: new StubVerseSource({ john: makeVerse({ book: "john", chapter: 3, verse: 16 }, "For God so loved...") }),
+      logger: silentLogger(),
+      port: 0,
+      tokens: TOKENS,
+      rundownStore: store2,
+    })
+    try {
+      assert.deepEqual(app2.getSavedRundown(), rundown)
+
+      // A newly connected viewer must see NO rundown:state / announcement / verse on connect.
+      const viewer = await connect(app2.wsServer.port, TOKENS.viewerToken)
+      const receivedOnConnect: WsMessage[] = []
+      viewer.on("message", (data) => {
+        const msg = JSON.parse(data.toString()) as WsMessage
+        if (!isAutoSyncNoise(msg)) receivedOnConnect.push(msg)
+      })
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      assert.deepEqual(receivedOnConnect, [], "no scene may be pushed to screen after restart")
+
+      // Operator stepping in with scene:next activates scene 0.
+      const op = await connect(app2.wsServer.port, TOKENS.operatorToken)
+      const stepped = waitForMessages(viewer, 2)
+      op.send(JSON.stringify({ id: "01C", type: "scene:next", timestamp: Date.now(), payload: null }))
+      const [stateMsg, contentMsg] = await stepped
+      assert.equal(stateMsg?.type, "rundown:state")
+      assert.equal((stateMsg?.payload as { cursor: number }).cursor, 0)
+      assert.equal(contentMsg?.type, "announcement:show")
+
+      op.close()
+      viewer.close()
+    } finally {
+      await app2.stop()
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test("AppCore (section 136): a RundownStore write failure does not block rundown:load and is logged and reported", async () => {
+  const failingStore = {
+    get: () => null,
+    save: async () => {
+      throw new Error("disk full")
+    },
+  } as unknown as RundownStore
+  const lines: Array<{ level: string; event: string; error?: string }> = []
+  const logger = new Logger({ minLevel: "info", write: (line) => lines.push(JSON.parse(line)) })
+  const reportedErrors: Error[] = []
+  const app = await startAppCore({
+    asr: new FakeAsrProvider(),
+    detector: new RegexDetector(),
+    index: new KnownValidVerseIndex(),
+    source: new StubVerseSource({}),
+    logger,
+    port: 0,
+    tokens: TOKENS,
+    rundownStore: failingStore,
+    onRundownPersistError: (err) => reportedErrors.push(err),
+  })
+  try {
+    const op = await connect(app.wsServer.port, TOKENS.operatorToken)
+    const viewer = await connect(app.wsServer.port, TOKENS.viewerToken)
+    const rundown: Rundown = {
+      id: "01FAILSAVE",
+      title: "Service",
+      scenes: [{ kind: "announcement", title: "Welcome", body: "Hello" }],
+    }
+    const msgs = waitForMessages(viewer, 2)
+    op.send(JSON.stringify({ id: "01A", type: "rundown:load", timestamp: Date.now(), payload: { rundown } }))
+    const [stateMsg, contentMsg] = await msgs
+    assert.equal(stateMsg?.type, "rundown:state")
+    assert.equal(contentMsg?.type, "announcement:show")
+
+    await waitFor(() => reportedErrors.length === 1)
+    assert.match(reportedErrors[0]?.message ?? "", /disk full/)
+    assert.ok(lines.some((l) => l.event === "rundown.persist-failed" && l.error === "disk full"))
+    op.close()
+    viewer.close()
+  } finally {
+    await app.stop()
+  }
+})
+
+test("AppCore (section 136): rundown:load exceeding MAX_RUNDOWN_SCENES is rejected, not truncated", async () => {
+  const lines: Array<{ event: string }> = []
+  const logger = new Logger({ minLevel: "warn", write: (line) => lines.push(JSON.parse(line)) })
+  const app = await startAppCore({
+    asr: new FakeAsrProvider(),
+    detector: new RegexDetector(),
+    index: new KnownValidVerseIndex(),
+    source: new StubVerseSource({}),
+    logger,
+    port: 0,
+    tokens: TOKENS,
+  })
+  try {
+    const op = await connect(app.wsServer.port, TOKENS.operatorToken)
+    const huge: Rundown = {
+      id: "01HUGE",
+      title: "Huge",
+      scenes: Array.from({ length: MAX_RUNDOWN_SCENES + 1 }, () => ({ kind: "blank" as const })),
+    }
+    op.send(JSON.stringify({ id: "01A", type: "rundown:load", timestamp: Date.now(), payload: { rundown: huge } }))
+    await waitFor(() => lines.some((l) => l.event === "message.rejected"))
+    assert.equal(app.getSavedRundown(), null)
+    op.close()
+  } finally {
+    await app.stop()
+  }
+})
+
+// ARCHITECTURE.md section 137 (Tier 2): AppCore fires onVerseVisibilityChanged
+// only on hidden <-> visible transitions of validated verses (never on unverified text).
+test("AppCore (section 137): onVerseVisibilityChanged fires once on show and once on clear", async () => {
+  const transitions: boolean[] = []
+  const asr = new FakeAsrProvider()
+  const app = await startAppCore({
+    asr,
+    detector: new RegexDetector(),
+    index: new KnownValidVerseIndex(),
+    source: new StubVerseSource({
+      john: makeVerse({ book: "john", chapter: 3, verse: 16 }, "For God so loved..."),
+      romans: makeVerse({ book: "romans", chapter: 8, verse: 28 }, "And we know..."),
+    }),
+    logger: silentLogger(),
+    port: 0,
+    tokens: TOKENS,
+    onVerseVisibilityChanged: (visible) => transitions.push(visible),
+  })
+  try {
+    const op = await connect(app.wsServer.port, TOKENS.operatorToken)
+    const viewer = await connect(app.wsServer.port, TOKENS.viewerToken)
+
+    // Unvalidated verse (non-existent chapter) never triggers visibility change.
+    asr.emitTranscript({ id: "01BAD", correlationId: "C0", sequence: 1, text: "John 99:1", state: "final", timestamp: Date.now() })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.deepEqual(transitions, [])
+
+    // First validated verse -> true.
+    const firstShow = waitForMessage(viewer)
+    asr.emitTranscript({ id: "01A", correlationId: "C1", sequence: 2, text: "John 3:16", state: "final", timestamp: Date.now() })
+    await firstShow
+    assert.deepEqual(transitions, [true])
+
+    // Second validated verse while already visible -> no redundant true.
+    const secondShow = waitForMessage(viewer)
+    asr.emitTranscript({ id: "01B", correlationId: "C2", sequence: 3, text: "Romans 8:28", state: "final", timestamp: Date.now() })
+    await secondShow
+    assert.deepEqual(transitions, [true])
+
+    // Clear -> false once.
+    const cleared = waitForMessage(viewer)
+    op.send(JSON.stringify({ id: "01C", type: "verse:clear", timestamp: Date.now(), payload: null }))
+    await cleared
+    assert.deepEqual(transitions, [true, false])
+
+    // Redundant clear while already hidden -> no extra false.
+    const cleared2 = waitForMessage(viewer)
+    op.send(JSON.stringify({ id: "01D", type: "verse:clear", timestamp: Date.now(), payload: null }))
+    await cleared2
+    assert.deepEqual(transitions, [true, false])
+
+    op.close()
+    viewer.close()
+  } finally {
+    await app.stop()
+  }
+})
+
+// ARCHITECTURE.md section 141.1: Auto-display operator guardrails.
+test("AppCore (section 141.1): manual override pauses auto-display (holding spoken verses as pending) and clear releases it", async () => {
+  const asr = new FakeAsrProvider()
+  const app = await startAppCore({
+    asr,
+    detector: new RegexDetector(),
+    index: new KnownValidVerseIndex(),
+    source: new StubVerseSource({
+      john: makeVerse({ book: "john", chapter: 3, verse: 16 }, "For God so loved..."),
+      romans: makeVerse({ book: "romans", chapter: 8, verse: 28 }, "And we know..."),
+    }),
+    logger: silentLogger(),
+    port: 0,
+    tokens: TOKENS,
+    autoManualOverridePauseMs: 5000,
+    autoDuplicateCooldownMs: 90_000,
+  })
+  try {
+    const op = await connect(app.wsServer.port, TOKENS.operatorToken)
+    const viewer = await connect(app.wsServer.port, TOKENS.viewerToken)
+
+    // Operator manually overrides with John 3:16.
+    const manualShow = waitForMessage(viewer)
+    op.send(JSON.stringify({ id: "01A", type: "verse:override", timestamp: Date.now(), payload: { book: "john", chapter: 3, verse: 16 } }))
+    const first = await manualShow
+    assert.equal(first.type, "verse:show")
+
+    // A spoken reference arriving during the manual-override pause must wait in verse:pending, not overwrite the screen.
+    const held = waitForMessage(viewer)
+    asr.emitTranscript({ id: "01B", correlationId: "C1", sequence: 1, text: "Romans 8:28", state: "final", timestamp: Date.now() })
+    const heldMsg = await held
+    assert.equal(heldMsg.type, "verse:pending")
+    assert.deepEqual((heldMsg.payload as Verse).reference, { book: "romans", chapter: 8, verse: 28 })
+
+    // Operator clears -> pause released; next spoken verse displays automatically again.
+    const cleared = waitForMessage(viewer)
+    op.send(JSON.stringify({ id: "01C", type: "verse:clear", timestamp: Date.now(), payload: null }))
+    await cleared
+
+    const autoShow = waitForMessage(viewer)
+    asr.emitTranscript({ id: "01D", correlationId: "C2", sequence: 2, text: "Romans 8:28", state: "final", timestamp: Date.now() })
+    const shown = await autoShow
+    assert.equal(shown.type, "verse:show")
+    assert.deepEqual((shown.payload as Verse).reference, { book: "romans", chapter: 8, verse: 28 })
+
+    op.close()
+    viewer.close()
+  } finally {
+    await app.stop()
+  }
+})
+
+// ARCHITECTURE.md section 141.2: verse:override optional highlight excerpt rides on verse:show without altering validated verse text.
+test("AppCore (section 141.2): verse:override carries validated optional highlight onto verse:show", async () => {
+  const app = await startAppCore({
+    asr: new FakeAsrProvider(),
+    detector: new RegexDetector(),
+    index: new KnownValidVerseIndex(),
+    source: new StubVerseSource({
+      john: makeVerse({ book: "john", chapter: 3, verse: 16 }, "For God so loved the world"),
+    }),
+    logger: silentLogger(),
+    port: 0,
+    tokens: TOKENS,
+  })
+  try {
+    const op = await connect(app.wsServer.port, TOKENS.operatorToken)
+    const viewer = await connect(app.wsServer.port, TOKENS.viewerToken)
+
+    const shown = waitForMessage(viewer)
+    op.send(
+      JSON.stringify({
+        id: "01HL",
+        type: "verse:override",
+        timestamp: Date.now(),
+        payload: { book: "john", chapter: 3, verse: 16, highlight: "so loved the world" },
+      })
+    )
+    const msg = await shown
+    assert.equal(msg.type, "verse:show")
+    const payload = msg.payload as Verse & { highlight?: string }
+    assert.equal(payload.text, "For God so loved the world")
+    assert.equal(payload.highlight, "so loved the world")
+
+    op.close()
+    viewer.close()
   } finally {
     await app.stop()
   }

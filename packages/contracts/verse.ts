@@ -37,9 +37,15 @@ export type DisplayMode = "english" | "french" | "bilingual"
  */
 export type VerseTrigger = "detected" | "override" | "navigation" | "rundown"
 
-/** verse:show's actual wire payload — Verse's pure content plus the trigger. */
+/** verse:override's wire payload — a reference plus an optional operator-chosen excerpt to emphasize visually. */
+export type VerseOverridePayload = VerseReference & {
+  readonly highlight?: string
+}
+
+/** verse:show's actual wire payload — Verse's pure content plus the trigger and optional highlight excerpt. */
 export type VerseShowPayload = Verse & {
   readonly trigger: VerseTrigger
+  readonly highlight?: string
 }
 
 /**

@@ -1082,3 +1082,19 @@ test("status:update aiHelpers: optional, fixed state and reason vocabulary only 
   assert.equal(status.validatePayload({ asrHealth: "ok", aiHelpers: { state: "paused", reason: "Groq text request failed (404)" } }), false)
   assert.equal(status.validatePayload({ asrHealth: "ok", aiHelpers: "paused" }), false)
 })
+
+test("verse:override / verse:show highlight: optional, bounded (<=200 chars), no control characters", () => {
+  const override = ACTION_REGISTRY["verse:override"]
+  assert.equal(override.validatePayload({ book: "john", chapter: 3, verse: 16 }), true)
+  assert.equal(override.validatePayload({ book: "john", chapter: 3, verse: 16, highlight: "so loved the world" }), true)
+  assert.equal(override.validatePayload({ book: "john", chapter: 3, verse: 16, highlight: "" }), false)
+  assert.equal(override.validatePayload({ book: "john", chapter: 3, verse: 16, highlight: "   " }), false)
+  assert.equal(override.validatePayload({ book: "john", chapter: 3, verse: 16, highlight: "a".repeat(201) }), false)
+  assert.equal(override.validatePayload({ book: "john", chapter: 3, verse: 16, highlight: "line1\nline2" }), false)
+  assert.equal(override.validatePayload({ book: "john", chapter: 3, verse: 16, highlight: 42 }), false)
+
+  const show = ACTION_REGISTRY["verse:show"]
+  const baseVerse = { reference: { book: "john", chapter: 3, verse: 16 }, text: "For God so loved the world", translation: "kjv", source: "t", trigger: "override" }
+  assert.equal(show.validatePayload({ ...baseVerse, highlight: "so loved" }), true)
+  assert.equal(show.validatePayload({ ...baseVerse, highlight: "\u0000bad" }), false)
+})

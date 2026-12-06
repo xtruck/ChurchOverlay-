@@ -213,3 +213,27 @@ test("RundownController: a 'canvas' scene round-trips through load()/next()/goto
   const wentBack = controller.goto(0)
   assert.deepEqual(wentBack, { rundownId: "01RUNDOWN-CANVAS", cursor: 0, scene: { kind: "blank" }, interrupted: false })
 })
+
+test("RundownController (section 136): restore() keeps the scene list without restoring a live cursor", () => {
+  const controller = new RundownController()
+  assert.equal(controller.restore(RUNDOWN), true)
+  assert.equal(controller.currentState(), null, "nothing is live on screen after restore")
+  assert.equal(controller.interrupt(), null, "nothing active to pause")
+  assert.equal(controller.previous(), null)
+  assert.deepEqual(controller.getRundown(), RUNDOWN)
+
+  // Stepping in with next() activates scene 0.
+  const first = controller.next()
+  assert.deepEqual(first, { rundownId: "01RUNDOWN", cursor: 0, scene: { kind: "blank" }, interrupted: false })
+
+  // A fresh restore lets goto() jump directly to any scene.
+  const controller2 = new RundownController()
+  controller2.restore(RUNDOWN)
+  const jumped = controller2.goto(1)
+  assert.deepEqual(jumped, {
+    rundownId: "01RUNDOWN",
+    cursor: 1,
+    scene: { kind: "announcement", title: "Welcome", body: "Glad you're here." },
+    interrupted: false,
+  })
+})

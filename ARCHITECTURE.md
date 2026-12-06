@@ -69,14 +69,14 @@ They must remain documented in `ROADMAP.md` and must not enter the implementatio
 - Media library (**implemented; see sections 60 and 74**).
 - Songs/lyrics (**removed from Phase 2; see section 60**).
 - Scenes (**implemented; see sections 64 and 66**).
-- Rundown/service planning (**implemented in memory; persistence remains deferred; see section 64**).
+- Rundown/service planning (**implemented, including cross-restart scene-list persistence without live cursor restore; see sections 64 and 136**).
 - Cameras.
 - Branding engine (**bounded overlay style system implemented; see section 110**).
 - AI agent (**approved for Phase 2 as a broader AI copilot; implemented as optional, key-gated helpers: operator-only sermon copilot, transcript cleanup, semantic suggestions and post-service extras; still no free-form chat agent; see sections 59, 65.7, 121 and 123-126**).
 - MCP server.
 - ProPresenter integration.
 - Planning Center integration.
-- Automated OBS control.
+- Automated OBS control (**bounded Tier 1 + opt-in default-OFF Tier 2 scene switching over loopback obs-websocket v5 approved and implemented; stream/recording/source edits and remote OBS hosts remain excluded; see section 137**).
 - Dynamic plugin loading.
 - Remote/cloud synchronization.
 - Multi-user networking.
@@ -1541,8 +1541,8 @@ Two decisions were made together, both confirmed explicitly rather than assumed:
   out-of-scope — see the updated markers in section 3. At the time of this original
   approval, local/hybrid ASR and semantic detection remained out of scope; later,
   explicitly bounded approvals for those capabilities are recorded in sections 95,
-  99, 113, 121, 124, and 139. Cameras, a general branding engine, MCP, third-party
-  presentation integrations, automatic OBS control, remote/cloud sync, multi-user
+  99, 113, 121, 124, 137, and 139. Cameras, a general branding engine, MCP, third-party
+  presentation integrations, OBS stream/recording/source control, remote/cloud sync, multi-user
   networking, mobile, a cloud backend, and dynamic plugin loading remain outside the
   approved scope.
 - A visual refactor (internally "Phase 0") of the existing v1 screens — operator
@@ -4725,7 +4725,7 @@ protocol validation, failure behavior, and relevant tests exist in the repositor
   accuracy and latency still need evaluation before relying on them in production.
 - NDI packaging and redistribution remain release gates.
 - A general offline Bible database, vector search, cloud synchronization, mobile
-  application, automatic OBS control, and unrestricted/free-form AI chat remain outside
+  application, OBS stream/recording/source control, and unrestricted/free-form AI chat remain outside
   the approved scope.
 
 ### 83.4 Change discipline for the next feature
@@ -6532,57 +6532,38 @@ Every colour comes from the palette's seven roles through the existing CSS varia
 
 **Decision needed from the owner:** A, B (and the first integration that justifies it), or neither.
 
-## 136. Proposal: Rundown Persistence Across Restarts (NOT APPROVED; no code; Phase 2 follow-up)
+## 136. Rundown Persistence Across Restarts (Phase 2 follow-up — APPROVED and implemented)
 
-**Status.** Proposal only. Section 64.5 left this open on purpose: it needs a file format, a location, and a decision on the live cursor.
+**Status.** Approved by the owner as proposed and implemented (both desktop and web builds).
 
-**Problem.** A loaded rundown lives only in `RundownController` memory. Restarting the app mid-service (or after preparing it on Saturday) loses it.
+**Problem.** A loaded rundown lived only in `RundownController` memory. Restarting the app mid-service (or after preparing it on Saturday) lost it.
 
-**Proposed shape.**
-- A `RundownStore` beside `SessionHistoryStore` (`apps/server/core/`), reusing its proven pattern: one `rundown.json` under the existing user-data directory, atomic temp-file, `fsync`, rename (AGENTS.md section 29), serialized writes, and an unparseable file moved aside to `rundown.json.corrupt-<time>` and reported, never overwritten. A missing file is an empty start.
-- Saved on each successful `rundown:load` (the only operation that changes the scene list). Loaded at startup through the same `isRundownPayload` validation used for the WS command; a stored rundown that fails validation is quarantined like a corrupt file.
-- Only the scene list is restored, not the live cursor: after a restart nothing is on screen, which is the safe default (a restored cursor would put a verse on the congregation screen without an operator action). The dashboard shows the restored list and the operator steps in as usual.
-- Bounded: at most 200 scenes and 1 MiB on disk; larger input is rejected at `rundown:load` with a visible error, not truncated silently.
-- Scenes keep referring to media by `mediaCueId`; an id that no longer exists in the media library is reported when the scene is reached (the existing missing-cue path), not at load.
-- No new WS command or event. `AppCore` takes the store as an optional dependency, so every existing test is unchanged.
+**Implementation.**
+- `RundownStore` (`apps/server/core/rundown-store.ts`, beside `SessionHistoryStore`) persists one `rundown.json` under the existing user-data directory (`userData` in desktop, `data/` in web) with atomic temp-file, `fsync`, close, rename (AGENTS.md section 29), serialized writes (`writeChain`), `flush()` on clean shutdown, and deep-cloned input/output snapshots. Missing file is an empty start; an oversized, unparseable, or schema-invalid file is moved aside to `rundown.json.corrupt-<time>` and reported, never overwritten.
+- Saved on each successful `rundown:load` without blocking live scene activation (a write failure is logged as `rundown.persist-failed` and reported via optional `onRundownPersistError`). Validated with the exported `isRundownPayload` from `action-registry.ts` (bounds: `MAX_RUNDOWN_SCENES = 200`, `MAX_RUNDOWN_BYTES = 1 MiB`), enforced on `rundown:load`, in `RundownStore`, and in the dashboard builder with a visible error (never silently truncated).
+- Only the scene list is restored, never the live cursor: `RundownController.restore()` holds `cursor = null` so `currentState()` stays `null` and nothing appears on screen after a restart until the operator steps in (`scene:next` enters scene 0; `scene:goto` jumps to any scene). No new WS command or event: desktop `get-startup-status` and web `/api/status` surface `savedRundown` from `AppCoreHandle.getSavedRundown()`.
+- `AppCore` takes `rundownStore` as an optional dependency, so all existing callers/tests are unchanged.
 
-**What could break.** A rundown saved by a newer version and read by an older one is quarantined, not misread. The web build has its own user-data location and needs the same wiring.
+**Tests.** `rundown-store.test.ts`, `rundown-controller.test.ts`, and `app-core.test.ts` (round trip, missing file, corrupt/invalid/oversized quarantine, scene-count and byte-size bounds, concurrent serialized saves, snapshot isolation, write-failure recovery and non-blocking `rundown:load`, restart restores scene list without restoring live cursor).
 
-**Tests required.** Round trip; missing file; corrupt file quarantined and not overwritten by the next save; invalid scene rejected on load; size and scene-count bounds; concurrent loads serialize; the cursor is not restored; a store that fails to write does not block `rundown:load` (the failure is logged and reported).
+## 137. OBS Control over obs-websocket v5 (scope change — APPROVED and implemented)
 
-**Decision needed from the owner:** approve as specified, or change the cursor or bound decisions above.
+**Status.** Approved by the owner (Tier 1 + Tier 2 opt-in default-OFF; loopback `127.0.0.1` only; exclusions confirmed; moved out of the locked list in `AGENTS.md` section 4 with those limits) and implemented. Protocol details were verified against the obs-websocket v5 specification before code: OpCodes `0` (`Hello`), `1` (`Identify`), `2` (`Identified`), `5` (`Event`), `6` (`Request`), `7` (`RequestResponse`); `EventSubscription::Scenes = 4` (`1 << 2`); close code `4009` (`AuthenticationFailed`); SHA-256 auth derivation verified against the official protocol vector.
 
-## 137. Proposal: OBS Control over obs-websocket (NOT APPROVED; scope change; no code)
+**Tiers (both implemented).**
+- **Tier 1:** status, validated scene list, and operator-clicked `SetCurrentProgramScene`. Nothing happens without a click.
+- **Tier 2 (opt-in, default OFF):** verse scene follow. When a validated verse transitions hidden → visible, switches to `verseScene` once; when cleared, reverts to `normalScene` ONLY if OBS is still on `verseScene` and this app set it (any manual scene change in OBS or via the dashboard drops ownership and is never overridden).
+- **Excluded in every tier:** starting or stopping the stream or recording, editing sources/filters/audio, studio-mode transitions, remote hosts, and any write other than `SetCurrentProgramScene`.
 
-**Status.** Proposal only. "Automatic OBS control" is on the locked list (AGENTS.md section 4, section 3 non-goals, ROADMAP "Deferred"). The owner asked in chat for OBS control to be built; per AGENTS.md sections 2 and 43 this note comes first and code waits for the decisions at the end. The owner did not say what the control should do, so the smallest useful slices are laid out as tiers.
+**Implementation.**
+- `apps/desktop/main/obs-control.ts` (Electron main process, using existing `ws` + `node:crypto`, no new dependency). `AppCore`, detector, and overlay know nothing about OBS.
+- Explicit connection state machine (`DISCONNECTED`, `CONNECTING`, `AUTHENTICATING`, `CONNECTED`, `RECONNECTING`) with `canTransitionObsState()` guard and bounded reconnect backoff (5 attempts max; auth close `4009` stops retrying immediately).
+- Password encrypted at rest via `ConfigStore` + `safeStorage` (`obsPasswordEncrypted`), decrypted only in main, never exposed to renderers (`getStatus()` exposes only `hasPassword: boolean`), never logged.
+- Desktop-only named IPC (`get-obs-status`, `set-obs-config`, `obs-set-scene`) and preload wrappers (`getObsStatus`, `setObsConfig`, `obsSetScene`). **No new WS action or event.**
+- Every OBS frame is size-capped (`256 KiB`) and schema-validated (at most `200` scenes, names `1..256` chars); malformed/oversized/unknown frames are dropped and logged. `setScene()` rejects any name not in the last validated scene list. Failed/timed-out switches are logged with correlation id and never retried automatically.
+- Narrow optional `AppCore` callback `onVerseVisibilityChanged(visible, correlationId)` fired only on hidden ↔ visible transitions after a verse passes validation and broadcasts; wired in `apps/desktop/main/index.ts` to `obsControl.onVerseVisibilityChanged()`.
 
-**Not verified here.** The obs-websocket protocol details below are written from knowledge of the v5 protocol (built into OBS since version 28; OBS 32.2.2 is installed on the owner's machine) and must be checked against the protocol document before any code. Whether the WebSocket server is enabled in that OBS, and its port and password, were deliberately not inspected (OBS config can hold the password).
-
-**Tiers.**
-- **Tier 1 (proposed first): status and an operator-clicked scene switch.** The dashboard shows whether OBS is connected and which scene is live, lists OBS's scenes, and lets the operator click one to make it the program scene. Nothing happens without a click.
-- **Tier 2 (optional, default OFF, separate approval): scene follow.** The operator picks two of OBS's scenes (for example "Camera" and "Camera + verse"). When a verse is shown the app switches to the second, when it is cleared it switches back, but only if the live scene is still the one the app set (an operator who changed scene by hand in OBS is never overridden).
-- **Excluded in every tier:** starting or stopping the stream or recording, editing sources, filters or audio, studio-mode transitions, and any write other than `SetCurrentProgramScene`. Going live must stay a human action in OBS.
-
-**Design.**
-- **Owner module:** a new `apps/desktop/main/obs-control.ts` in the Electron main process, the same place and shape as the NDI output (section 62). It uses the existing `ws` dependency and `node:crypto`; no new dependency (AGENTS.md section 40). `AppCore`, the detector and the overlay know nothing about OBS.
-- **Connection state machine** (AGENTS.md section 48): `DISCONNECTED -> CONNECTING -> AUTHENTICATING -> CONNECTED -> RECONNECTING -> CONNECTED`, with invalid transitions ignored safely. Reconnects use bounded backoff and a maximum attempt count (sections 37 and 38); after that it stays `DISCONNECTED` until the operator reconnects. Target is loopback (`127.0.0.1`, default port 4455) only in the first version; a remote host is a separate decision.
-- **Authentication:** the protocol's challenge/response (a SHA-256 and base64 derivation from the password, the salt and the challenge); the password itself is never sent. The password is stored like the Anthropic key: `ConfigStore` + `safeStorage` as `obsPasswordEncrypted`, decrypted only in the main process, never given to the renderer (the renderer learns only "a password is set"), never logged (AGENTS.md sections 24 and 28).
-- **Renderer interface:** named IPC handlers in the preload, like NDI (`get-obs-status`, `set-obs-config`, `obs-set-scene`), no raw IPC. **No new WebSocket action or event** (AGENTS.md section 19), so the public registry does not grow. It is desktop-only; the web build has no IPC and does not offer it.
-- **Schema validation of every OBS message** (AGENTS.md section 15): scene names must be strings with a length cap, the scene list a bounded count (at most 200), unknown or malformed frames are dropped and logged; raw OBS responses are never passed to the renderer. A scene switch is only accepted for a name present in the last validated scene list; free-text names are rejected.
-- **Tier 2 hook:** `AppCore` already has an outbound-callback precedent (`options.onAutoGainChanged`). A narrow `onVerseVisibilityChanged(visible)` option would be called after a verse has passed validation and been shown or cleared; the main process wires it to the OBS module. The OBS module never calls back into `AppCore`, so there is no path from OBS to the pipeline.
-- **Failure behavior** (sections 4.5 and 46): OBS being absent, wrong-password or slow never affects detection, the overlay or NDI. A failed or timed-out scene switch is shown to the operator and logged with the correlation id and is not retried automatically (a late retry could change a live program unexpectedly). Only reconnection retries.
-
-**What changes if approved.** `obs-control.ts` and its IPC handlers and preload wrappers; optional `ConfigStore` fields (a config saved before this has none, which means disabled); a dashboard "OBS" section; one optional `AppCore` callback (Tier 2). Documents: AGENTS.md section 4 (move "automatic OBS control" from locked to approved, with its limits), the section 3 non-goal list and the line near section 59 that repeats it, ROADMAP.md, SECURITY.md (a new outbound local connection and a new secret), TESTING.md.
-
-**What could break.** Nothing existing: all new fields are optional and absence means off. A different OBS port or password than configured simply shows "not connected".
-
-**Tests required.** Deterministic, no OBS needed, using a `FakeObsServer` (a local `ws` server in the test that speaks the hello/identify/request protocol): the authentication derivation against a fixed known vector; each state transition including invalid ones; malformed, oversized and unknown frames dropped; reconnect is bounded and observable; a scene switch outside the validated list is rejected; no password in any log line; a failed switch is not retried. Tier 2: a shown verse causes exactly one switch, a clear switches back only if the app's scene is still live, a manual change in OBS is never reverted, disabled by default. A short manual checklist against a real OBS is added to TESTING.md (not automated, like the NDI receiver).
-
-**Decisions needed from the owner.**
-1. Tier 1 only, or Tier 1 plus Tier 2?
-2. Is loopback-only (OBS on the same computer as ChurchOverlay) enough for now?
-3. Confirm the exclusions (no start/stop stream or record, no source edits).
-4. Approve moving "automatic OBS control" out of the locked list in AGENTS.md section 4 on those terms; this note cannot change AGENTS.md itself.
+**Tests.** `apps/desktop/main/obs-control.test.ts` (deterministic `FakeObsServer`: official SHA-256 known vector, valid/invalid state transitions, challenge/response auth & wrong password, malformed/oversized/unknown frame drops, bounded reconnect exhaustion, unknown scene rejection, no password in any log line, failed/timed-out switch not retried, Tier 2 disabled by default / single switch / revert only while app scene live / manual OBS change never reverted), `config-store.test.ts` (encrypted round trip & backward compatibility), `app-core.test.ts` (`onVerseVisibilityChanged`), `i18n.test.ts` (EN/FR parity). Manual OBS Studio checklist added to `TESTING.md`.
 
 ## 138. Transcription Pipeline Review (audio and ASR, Phase 2 maintenance, owner request)
 
@@ -6604,10 +6585,13 @@ Every colour comes from the palette's seven roles through the existing CSS varia
 - **Silence-gate metrics no longer accumulate across sessions** (`SilenceGate.resetMetrics`, called at `mic:start`). The counters and the RMS peak were never reset, so `mic.stopped` and the status payload mixed every session since the process started, which misleads the "nothing is detected" diagnosis. `startCalibration()` is deliberately unchanged (calibration frames still count within a session).
 
 
-**Reported but NOT changed, and not verified by me** (the reviewer's claims; each needs its own check and, where it changes ASR behavior, a measurement or a live test first):
+**Follow-up verification of the remaining review items (each reproduced or verified with a test):**
 
-- The Groq seam text de-duplication seems to run on every chunk, not only overlapping ones, which could strip a deliberately repeated reference and emit an empty final.
-- A final from the primary that arrives after a failover is dropped without a log; `handleAudioFrame` skips the end-of-utterance flush when `sendAudio` throws; `lastAssembledText` in `AppCore` is never reset, so a byte-identical repeated assembled reference may be suppressed.
+- **Groq seam deduplication (`GroqProvider`):** Reproduced — `deduplicateOverlap` ran on every chunk even when no audio overlap had been retained, stripping a repeated reference ("Jean 3 verset 16" -> `""`) and emitting an empty final. Fixed by tracking `bufferStartsWithOverlap` so seam deduplication runs ONLY on chunks whose leading audio came from `flushWithOverlap()` (8 s max cap), and dropping any all-overlap empty remainder (`transcript.empty-dropped`) instead of emitting `""`.
+- **Stale transcript dropped silently after failover (`FailoverAsrProvider`):** Confirmed — a late transcript from the inactive side was dropped without a log. Fixed by adding an optional `logger` to `FailoverAsrProvider` (wired from `apps/desktop/main/index.ts`) and logging `asr.stale-transcript-dropped` (`warn` for finals, `debug` for partials) with `side`, `state`, and `correlationId`.
+- **`handleAudioFrame` end-of-utterance flush on `sendAudio` error (`AppCore`):** Verified already handled — `sendAudio` was already wrapped in `try/catch`, so `onUtteranceEnd()` still runs when `sendAudio` throws on the hangover-expiring frame. Pinned with a regression test in `app-core.test.ts`.
+- **`lastAssembledText` never reset (`AppCore`):** Reproduced — a byte-identical split reference repeated after `verse:clear` was suppressed forever. Fixed by resetting `lastAssembledText` (and `transcriptAssembler`) on `mic:start`, `mic:stop`, `verse:clear`, standalone complete references, and whenever `transcriptAssembler.push()` returns `null`.
+- **`mic:stop` during a pending `mic:start` (`AppCore`):** Reproduced — a late-resolving `asr.start()` after `mic:stop` logged `mic.started` and flipped `micRunning` back to `true`. Fixed with a monotonic `micLifecycleSeq` + `micDesiredRunning` guard: a superseded start logs `mic.start-superseded`, leaves `micRunning` false, and stops the late-started ASR provider.
 
 **Fixed after the review.** Browser microphone frames now use a 64 KiB
 `WebSocket.bufferedAmount` high-water mark; stale frames are dropped rather than
@@ -6617,7 +6601,6 @@ mic pipeline when capture is still active, and sends a pending stop if the opera
 stopped while disconnected. The pure browser sender has deterministic tests and is
 included in the lint gate. This measures browser-side send/drop conditions, not
 end-to-end packet loss, because individual frames are not acknowledged by the server.
-- After a `mic:stop`, a still-pending `mic:start` can set `micRunning` (section 134) to true again, because the start resolves after the stop. Narrow (the dashboard sends the pair in order) and I did not reproduce it.
 
 **Local provider: web and GitHub research (sections 99, 113, 118), nothing here is implemented or measured.** The owner asked for ideas from GitHub and the web. Findings, with sources: the local faster-whisper sidecar already does what the common guidance recommends (`vad_filter` with a 300 ms silence window, `condition_on_previous_text=False`, `beam_size=1`, a no-speech threshold, log-probability and compression-ratio limits, a repeated-phrase guard, French/English-only language choice, a prompt-echo guard); whisper.cpp runs with `-nt -sns`. So the research mostly confirms the design. What it adds:
 
@@ -6695,3 +6678,43 @@ Driven by one real French service log. No new WS action; two additive, optional 
 15. **Correction memory, groundwork only (section 141 is not written yet).** Built and tested but not wired to AppCore, the WebSocket or the dashboard: `alias-proposal.ts` (propose which word was mis-heard for a book, and re-validate any word), `learned-aliases.ts` (a bounded, validated set of operator-approved words with a hardened file parser) and an optional `RegexDetector({ learnedAliases })` that honours them in explicit forms only (a colon or "verset"/"chapitre"), never in the bare "word N M" form and never over a real catalog book. Nothing uses it yet, so behaviour is unchanged. Still to do: the operator-only protocol (approve / forget / list commands and a `correction:update` event), the file-backed store in the desktop process, the dashboard UI, and the architecture note.
 
 **Not done.** The correction memory wiring above; a one-click pre-service self-test (there is no existing one: the header's "Vérifier" is the review-before-showing mode); browser layout regression tests. Verified by looking: the menu bar is gone in the packaged app, and the overlay shows both languages at the same size with the English in italic (real AppCore, real overlay page, Chromium). Not verified: OBS itself, and a packaged-installer run on another machine.
+
+## 141. Operator Console Pro Pack — Guardrails, Preview Staging, Hall Screen, PDF & DOCX (Phase 2, owner request)
+
+No new npm dependencies, no new WS action, and no relaxation of any existing invariant (overlay stays read-only, every verse still flows through `KnownValidVerseIndex` and `VerseSource`, secrets stay out of renderers). The learned-aliases wiring deferred in section 140 item 15 remains unwired for a future section.
+
+### 141.1 Auto-display guardrails & close-window confirmation
+- **`AutoDisplayGuard`** (`apps/server/core/auto-display-guard.ts`): pure, clock-injectable state machine wired into `AppCore`:
+  - **15 s manual-override pause**: after an operator `verse:override`, automatic detections (`detector`) do not overwrite the screen during the 15 s window; instead they route cleanly to `verse:pending` so the operator never misses a spoken reference.
+  - **90 s duplicate cooldown**: the same canonical reference auto-detected again within 90 s is suppressed (manual `verse:override`, voice navigation, and rundown steps are never blocked).
+  - **`verse:clear` reset**: clearing the display immediately resets both the override pause and the recent-reference cooldown, and notifies the guard.
+  - Bounded recent-reference map (`MAX_RECENT_REFERENCES = 64`).
+- **Close-window confirmation** (`apps/desktop/main/close-guard.ts` + `apps/desktop/main/index.ts`): pure `shouldConfirmWindowClose({ isQuitting, micRunning })` helper plus `AppCore.isMicRunning()`. When the operator tries to close the dashboard window while the microphone is live, Electron shows a confirmation dialog before closing so a live service is not cut short by an accidental click.
+
+### 141.2 Preview/Live staging, localized Bible Navigator, excerpt highlight, pending quick actions
+- **Additive optional `highlight` field**: `VerseOverridePayload` and `VerseShowPayload` (`packages/contracts/verse.ts`) gain an optional `highlight?: string`. Validated in `apps/server/ws/action-registry.ts` (`isOptionalVerseHighlight`: trimmed non-empty string ≤ 200 chars, no ASCII control characters). Propagated by `AppCore` only on explicit `verse:override` (still through full reference validation + verse lookup).
+- **Safe overlay highlight** (`apps/overlay/public/overlay.js` + `apps/overlay/public/index.html`): `renderWords` locates the first case-insensitive match of `highlight` against the rendered verse text and adds the CSS class `.vc-hl` to the matching `.vc-w` word spans using pure DOM text nodes (`textContent`) — never `innerHTML`.
+- **Dashboard operator tools** (`apps/desktop/renderer/{index.html,dashboard.js,i18n.js}`):
+  - Localized 66-book **Bible Navigator** (`Book` / `Ch.` / `V.`) that feeds the existing `verse:preview` / `verse:override` path.
+  - **Preview staging toolbar** on the `PREVIEW` card (`< Prev` / `Next >` verse stepping via `verse:preview`, `Highlight` / `Clear highlight` for operator-selected text within the preview card, and `Project` sending `verse:override` with optional `highlight`).
+  - **Pending card quick actions**: `Edit` (loads the pending reference into the manual override input and previews it) and `+ Rundown` (appends a validated verse scene to the rundown via `rundown:load`).
+
+### 141.3 Dedicated Hall Screen (2nd-monitor projector) & black-background overlay mode
+- **Overlay background mode** (`apps/overlay/public/overlay.js` + `index.html`): query parameters `?bg=black` or `?fond=noir` add `html.bg-black` (opaque `#000000` background for room projectors/TVs while keeping the default transparent background for OBS Browser Source).
+- **Desktop Hall Screen manager** (`apps/desktop/main/hall-screen.ts` + `apps/desktop/main/index.ts` + `apps/desktop/preload/index.ts`):
+  - Pure display selector (`selectHallDisplay`, `summarizeDisplays`) that prefers an external (non-primary) monitor and supports explicit `displayId` selection.
+  - Opens a dedicated frameless, fullscreen, black-background, read-only `BrowserWindow` (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`) pointed at the local overlay URL with `?bg=black`, closed cleanly during `shutdown()`.
+  - Controlled from the dashboard Overlay settings view via `get-hall-screen-status` and `set-hall-screen` IPC (never exposed to the overlay).
+
+### 141.4 Summary Edit/Preview toggle, PDF export & `.docx` sermon-prep import
+- **Pure document helpers** (`apps/server/ai/summary-document.ts`):
+  - `buildSummaryPrintHtml(summaryText, { churchName, generatedAt, title })`: builds a clean printable HTML document with strict `escapeHtml` (never injects raw HTML from summary text or church name).
+  - `extractSermonPrepTextFromDocx(buffer)`: pure Node (`node:zlib` `inflateRawSync`) OOXML ZIP/XML extractor that locates `word/document.xml` from the End-of-Central-Directory record, enforces strict zip-bomb bounds (5 MiB compressed file cap, 2 MiB uncompressed `document.xml` cap, 512 central-directory entry cap, rejects encrypted entries and path traversal), and decodes `<w:p>`, `<w:tab/>`, `<w:br/>`, and standard XML entities.
+- **Desktop IPC** (`apps/desktop/main/index.ts` + `apps/desktop/preload/index.ts`):
+  - `import-sermon-prep-file`: file dialog for `.txt`, `.md`, and `.docx` (bounded at 5 MiB; `.txt`/`.md` UTF-8 decoded, `.docx` parsed via `extractSermonPrepTextFromDocx`), forwarded through the existing `setSermonPrep` pipeline.
+  - `export-service-summary-pdf`: save dialog + hidden sandboxed `BrowserWindow` (`javascript: false`, `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`) rendering `buildSummaryPrintHtml` and writing `webContents.printToPDF(...)` atomically.
+- **Dashboard UI**: Preview/Edit toggle and `Export PDF…` button on the Service Summary card, plus `Import .txt / .md / .docx…` on the Sermon Prep card.
+
+**What breaks.** Nothing. All payload additions are optional and backwards-compatible; overlay remains read-only; no new WS actions or persisted config schema breaks.
+
+**Tests.** `auto-display-guard.test.ts`, `close-guard.test.ts`, `hall-screen.test.ts`, `summary-document.test.ts`, `action-registry.test.ts` (highlight validation), `app-core.test.ts` (override pause, duplicate cooldown, clear reset, highlight propagation), `i18n.test.ts` (EN/FR parity for all new keys).

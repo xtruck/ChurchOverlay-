@@ -239,17 +239,33 @@
           <div class="cell-override">
             <div class="card glass command-bar">
               <label for="reference" data-i18n="override.referenceLabel">Verse reference</label>
+              <!-- ARCHITECTURE.md section 141.2: quick Bible Navigator (book/chapter/verse)
+                   feeding the same validated preview & override path. -->
+              <div class="btn-row field-row" style="gap: 6px; margin-bottom: 6px; flex-wrap: wrap;">
+                <select id="nav-book-select" style="flex: 1 1 130px; min-width: 120px;" data-i18n-aria-label="preview.navBook"></select>
+                <input id="nav-chapter-input" type="number" min="1" max="150" value="1" class="input-narrow" style="width: 68px;" data-i18n-aria-label="preview.navChapter" placeholder="Ch." />
+                <input id="nav-verse-input" type="number" min="1" max="176" value="1" class="input-narrow" style="width: 68px;" data-i18n-aria-label="preview.navVerse" placeholder="V." />
+                <button id="nav-stage-btn" type="button" class="btn-secondary btn-small" data-i18n="preview.stageButton">Preview</button>
+              </div>
               <div id="reference-field" class="command-field">
                 <svg class="icon command-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.4-4.4"/></svg>
                 <input id="reference" type="text" aria-keyshortcuts="Control+K" data-i18n-placeholder="placeholder.verseReference" autocomplete="off" />
                 <span class="command-kbd" aria-hidden="true"><kbd>Ctrl</kbd><kbd>K</kbd></span>
               </div>
-              <!-- Typed-reference preview (ARCHITECTURE.md section 131): operator-only,
-                   never on the congregation screen. Filled with textContent only. -->
+              <!-- Typed-reference preview (ARCHITECTURE.md sections 131, 141.2): operator-only
+                   staging monitor with prev/next stepping, highlight excerpt, and Project button. -->
               <div id="reference-preview" class="reference-preview" aria-live="polite" hidden>
                 <div class="reference-preview-label" data-i18n="preview.label">Preview, not on screen</div>
                 <div id="reference-preview-ref" class="reference-preview-ref"></div>
                 <div id="reference-preview-text" class="reference-preview-text"></div>
+                <div id="reference-preview-actions" class="btn-row" style="margin-top: 8px; flex-wrap: wrap; gap: 6px;" hidden>
+                  <button id="preview-prev-btn" type="button" class="btn-secondary btn-small" data-i18n="preview.prevVerse">← Prev</button>
+                  <button id="preview-next-btn" type="button" class="btn-secondary btn-small" data-i18n="preview.nextVerse">Next →</button>
+                  <button id="preview-highlight-btn" type="button" class="btn-secondary btn-small" data-i18n="preview.highlightSelection">Highlight selection</button>
+                  <button id="preview-highlight-clear-btn" type="button" class="btn-secondary btn-small" hidden data-i18n="preview.clearHighlight">Clear highlight</button>
+                  <button id="preview-project-btn" type="button" class="btn-primary btn-small" data-i18n="preview.projectButton">Project live</button>
+                </div>
+                <div id="preview-highlight-badge" class="settings-hint" style="margin-top: 4px;" hidden></div>
               </div>
               <div class="btn-row">
                 <button id="show-btn" class="btn-primary" data-i18n="override.showButton">Show on overlay</button>
@@ -326,6 +342,10 @@
                 <div id="verse-pending-ref"></div>
                 <div id="verse-pending-text"></div>
                 <button id="verse-pending-confirm-btn" class="btn-primary btn-lg" aria-keyshortcuts="Control+Enter" data-i18n="livePreview.pendingConfirm">Show on screen</button>
+                <div class="btn-row" style="gap: 6px; margin-top: 6px;">
+                  <button id="verse-pending-edit-btn" type="button" class="btn-secondary btn-small" data-i18n="livePreview.pendingEdit">Edit reference</button>
+                  <button id="verse-pending-rundown-btn" type="button" class="btn-secondary btn-small" data-i18n="livePreview.pendingAddRundown">+ Rundown</button>
+                </div>
                 <div id="verse-pending-alternatives" class="verse-pending-alternatives"></div>
               </div>
               <div class="queue-empty empty-state">
@@ -410,9 +430,19 @@
                 <div id="sermon-notes-feed" class="sermon-notes-feed">
                   <div class="sermon-notes-empty" data-i18n="sermonNotes.empty">No notes yet.</div>
                 </div>
-                <!-- ARCHITECTURE.md section 93: one-shot, operator-triggered. -->
+                <!-- ARCHITECTURE.md sections 93, 141.4: one-shot summary with Preview/Edit + PDF export. -->
                 <button id="generate-service-summary-btn" class="btn-secondary btn-small notes-summary-btn" data-i18n="serviceSummary.button">Generate service summary</button>
-                <div id="service-summary-result" class="service-summary-result" style="display: none"></div>
+                <div id="service-summary-panel" style="display: none">
+                  <div class="btn-row" style="gap: 6px; margin: 6px 0;">
+                    <div id="service-summary-mode-toggle" class="segmented" role="group" data-i18n-aria-label="serviceSummary.modeLabel">
+                      <button type="button" data-summary-mode="preview" class="active" data-i18n="serviceSummary.previewMode">Preview</button>
+                      <button type="button" data-summary-mode="edit" data-i18n="serviceSummary.editMode">Edit</button>
+                    </div>
+                    <button id="export-service-summary-pdf-btn" type="button" class="btn-secondary btn-small" data-i18n="serviceSummary.exportPdf">Export PDF…</button>
+                  </div>
+                  <div id="service-summary-result" class="service-summary-result"></div>
+                  <textarea id="service-summary-editor" class="sermon-prep-input" rows="8" style="display: none" data-i18n-aria-label="serviceSummary.editMode"></textarea>
+                </div>
                 <!-- ARCHITECTURE.md section 126: one-shot, needs the Anthropic key. -->
                 <button id="generate-service-extras-btn" class="btn-secondary btn-small notes-summary-btn" data-i18n="serviceExtras.button">Recap (FR + EN), quote cards and notes export</button>
                 <div id="service-extras-result" class="service-summary-result" style="display: none">
@@ -515,6 +545,7 @@
           <textarea id="sermon-prep-input" class="sermon-prep-input" rows="5" maxlength="20000" spellcheck="false" data-i18n-placeholder="sermonPrep.placeholder"></textarea>
           <div class="sermon-prep-actions">
             <button id="sermon-prep-import-btn" type="button" class="btn-primary btn-small" data-i18n="sermonPrep.import">Find verses</button>
+            <button id="sermon-prep-file-btn" type="button" class="btn-secondary btn-small" data-i18n="sermonPrep.importFile">Import .txt / .md / .docx…</button>
             <button id="sermon-prep-clear-btn" type="button" class="btn-secondary btn-small" data-i18n="sermonPrep.clear">Clear</button>
           </div>
           <p id="sermon-prep-status" class="view-sub" aria-live="polite"></p>
@@ -879,6 +910,22 @@
                 <span id="ndi-status" class="settings-hint ndi-status"></span>
               </div>
             </div>
+            <!-- ARCHITECTURE.md section 141.3: dedicated Hall Screen (2nd monitor projector). -->
+            <div class="card glass">
+              <h2 class="card-title" data-i18n="hallScreen.title">Hall Screen (Projector)</h2>
+              <p class="settings-hint" data-i18n="hallScreen.hint">Opens a fullscreen black-background window on an external projector or second display. Shift+Esc clears both OBS and Hall Screen.</p>
+              <label for="hall-screen-display" data-i18n="hallScreen.displayLabel">Target display</label>
+              <div class="btn-row field-row">
+                <select id="hall-screen-display"></select>
+                <button id="hall-screen-toggle-btn" type="button" class="btn-secondary btn-small" data-i18n="hallScreen.open">Open Hall Screen</button>
+              </div>
+              <p id="hall-screen-status" class="settings-hint settings-note" role="status"></p>
+              <label for="hall-screen-url" data-i18n="hallScreen.urlLabel">Black-background URL (for another screen/browser)</label>
+              <div class="btn-row field-row">
+                <input id="hall-screen-url" type="text" readonly />
+                <button id="hall-screen-copy-btn" type="button" class="btn-secondary btn-small" data-i18n="obs.copyButton">Copy</button>
+              </div>
+            </div>
           </div>
           <div class="ov-controls">
             <div class="card glass">
@@ -1009,6 +1056,45 @@
             <div class="btn-row field-row">
               <input id="obs-url" type="text" readonly />
               <button id="obs-copy-btn" class="btn-secondary btn-small" data-i18n="obs.copyButton">Copy</button>
+            </div>
+          </div>
+
+          <!-- ARCHITECTURE.md section 137: optional OBS Studio control over local obs-websocket v5. -->
+          <div class="card glass" id="obs-control-card">
+            <div class="panel-head">
+              <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9 12h6M12 9v6"/></svg>
+              <h2 class="card-title" data-i18n="obsControl.title">OBS Scene Control</h2>
+            </div>
+            <p class="settings-hint" data-i18n="obsControl.hint">Optional connection to OBS on this computer (127.0.0.1). Switches program scenes only — never starts or stops streaming or recording.</p>
+            <label class="switch-row" for="obs-control-enabled">
+              <span data-i18n="obsControl.enable">Connect to OBS</span>
+              <input id="obs-control-enabled" type="checkbox" class="switch" />
+            </label>
+            <div class="btn-row field-row">
+              <label for="obs-control-port" data-i18n="obsControl.portLabel">Port (127.0.0.1)</label>
+              <input id="obs-control-port" class="input-narrow" type="number" min="1" max="65535" value="4455" />
+            </div>
+            <label for="obs-control-password" data-i18n="obsControl.passwordLabel">WebSocket password (optional)</label>
+            <div class="btn-row field-row">
+              <input id="obs-control-password" type="password" autocomplete="off" data-i18n-placeholder="obsControl.passwordPlaceholder" />
+              <button id="obs-control-save-btn" type="button" class="btn-secondary btn-small" data-i18n="obsControl.saveConnect">Save &amp; connect</button>
+            </div>
+            <p id="obs-control-status" class="settings-hint settings-note" role="status"></p>
+            <p id="obs-control-error" class="settings-hint settings-note" role="alert" hidden></p>
+            <div id="obs-control-scenes-wrap" hidden>
+              <div class="settings-hint" data-i18n="obsControl.scenesLabel">OBS Scenes (click to switch live)</div>
+              <div id="obs-control-scenes" class="btn-row" style="flex-wrap: wrap; gap: 6px; margin-top: 6px;"></div>
+            </div>
+            <div id="obs-control-follow-wrap" style="margin-top: 12px;">
+              <label class="switch-row" for="obs-control-follow-enabled">
+                <span data-i18n="obsControl.followEnable">Auto scene follow (verses)</span>
+                <input id="obs-control-follow-enabled" type="checkbox" class="switch" />
+              </label>
+              <p class="settings-hint" data-i18n="obsControl.followHint">Optional (off by default). Switches to the verse scene when a verse appears, and back when cleared — unless you changed scene manually in OBS.</p>
+              <label for="obs-control-verse-scene" data-i18n="obsControl.verseSceneLabel">Scene when verse is shown</label>
+              <select id="obs-control-verse-scene"></select>
+              <label for="obs-control-normal-scene" data-i18n="obsControl.normalSceneLabel">Scene when cleared</label>
+              <select id="obs-control-normal-scene"></select>
             </div>
           </div>
 

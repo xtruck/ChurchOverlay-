@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { AsrProvider, AudioFrame, TranscriptResult } from "../../../packages/contracts"
+import { Logger } from "../../../packages/shared/logger"
 import { FailoverAsrProvider } from "./failover-provider"
 
 class FakeProvider implements AsrProvider {
@@ -502,4 +503,38 @@ test("auto-return: concurrent utterance ends start only one attempt", async () =
   primary.releaseStart()
   await Promise.all([a, b])
   assert.equal(primary.startCalls, 2)
+})
+
+// ARCHITECTURE.md section 138: a late transcript arriving from the inactive
+// side after failover must not be dropped silently.
+test("FailoverAsrProvider (section 138): logs a warning when a primary final arrives after failover", async () => {
+  const lines: Array<{ level: string; event: string; correlationId?: string; metadata?: Record<string, unknown> }> = []
+  const logger = new Logger({ minLevel: "debug", write: (line) => lines.push(JSON.parse(line)) })
+  const primary = new FakeProvider()
+  const secondary = new FakeProvider()
+  const provider = new FailoverAsrProvider({ primary, secondary, logger })
+  const delivered: TranscriptResult[] = []
+  provider.onTranscript((r) => delivered.push(r))
+
+  await provider.start()
+  primary.triggerSustainedLimit()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(provider.activeSide(), "secondary")
+
+  primary.emitTranscript({
+    id: "01LATE",
+    correlationId: "C-LATE",
+    sequence: 9,
+    text: "Jean 3:16",
+    state: "final",
+    timestamp: Date.now(),
+  })
+
+  assert.equal(delivered.length, 0, "stale primary final is still dropped")
+  const dropped = lines.find((l) => l.event === "asr.stale-transcript-dropped")
+  assert.ok(dropped, "stale drop must be logged")
+  assert.equal(dropped?.level, "warn")
+  assert.equal(dropped?.correlationId, "C-LATE")
+  assert.equal(dropped?.metadata?.side, "primary")
+  assert.equal(dropped?.metadata?.state, "final")
 })

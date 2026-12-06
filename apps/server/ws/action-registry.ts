@@ -166,8 +166,31 @@ function isOptionalSuggestionList(value: unknown): boolean {
   )
 }
 
+const MAX_VERSE_HIGHLIGHT_CHARS = 200
+
+/** Optional operator-selected excerpt inside a verse to emphasize visually (bounded, no control chars). */
+function isOptionalVerseHighlight(value: unknown): boolean {
+  if (value === undefined) return true
+  if (typeof value !== "string") return false
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || value.length > MAX_VERSE_HIGHLIGHT_CHARS) return false
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return false
+  }
+  return true
+}
+
+function isVerseOverridePayload(payload: unknown): payload is VerseReference & { highlight?: string } {
+  return isVerseReferencePayload(payload) && isOptionalVerseHighlight((payload as Record<string, unknown>).highlight)
+}
+
 function isVersePayload(payload: unknown): payload is VerseShowPayload {
-  return isBareVersePayload(payload) && (VERSE_TRIGGERS as readonly unknown[]).includes(payload.trigger)
+  return (
+    isBareVersePayload(payload) &&
+    (VERSE_TRIGGERS as readonly unknown[]).includes(payload.trigger) &&
+    isOptionalVerseHighlight((payload as Record<string, unknown>).highlight)
+  )
 }
 
 /** ARCHITECTURE.md section 65.3: verse:pending's payload — a plain Verse, no trigger (it hasn't been shown yet). */
@@ -473,14 +496,21 @@ function isRundownScenePayload(payload: unknown): payload is RundownScene {
   }
 }
 
-function isRundownPayload(payload: unknown): payload is Rundown {
+export const MAX_RUNDOWN_SCENES = 200
+export const MAX_RUNDOWN_BYTES = 1024 * 1024
+
+export function isRundownPayload(payload: unknown): payload is Rundown {
   if (!isPlainObject(payload)) return false
-  return (
-    isNonEmptyString(payload.id) &&
-    isNonEmptyString(payload.title) &&
-    Array.isArray(payload.scenes) &&
-    payload.scenes.every(isRundownScenePayload)
-  )
+  if (
+    !isNonEmptyString(payload.id) ||
+    !isNonEmptyString(payload.title) ||
+    !Array.isArray(payload.scenes) ||
+    payload.scenes.length > MAX_RUNDOWN_SCENES ||
+    !payload.scenes.every(isRundownScenePayload)
+  ) {
+    return false
+  }
+  return Buffer.byteLength(JSON.stringify(payload), "utf8") <= MAX_RUNDOWN_BYTES
 }
 
 function isRundownLoadPayload(payload: unknown): payload is { rundown: Rundown } {
@@ -565,7 +595,7 @@ export const ACTION_REGISTRY: Readonly<Record<WsCommandType | WsEventType, Actio
   "verse:override": {
     kind: "command",
     allowedSenders: ["operator"],
-    validatePayload: isVerseReferencePayload,
+    validatePayload: isVerseOverridePayload,
   },
   "verse:preview": {
     kind: "command",

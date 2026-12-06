@@ -16,7 +16,8 @@ import type { Rundown, RundownStatePayload } from "../../../packages/contracts"
  */
 export class RundownController {
   private rundown: Rundown | null = null
-  private cursor = 0
+  /** Null when no rundown is loaded OR when a persisted rundown is restored in standby (nothing on screen yet, section 136). */
+  private cursor: number | null = null
   /** Non-null exactly while a live/overridden/navigated verse is interrupting a scene. */
   private pausedCursor: number | null = null
 
@@ -29,11 +30,31 @@ export class RundownController {
     return this.buildState()
   }
 
+  /**
+   * ARCHITECTURE.md section 136: restores a saved rundown's scene list after
+   * a restart WITHOUT setting a live cursor, so nothing appears on screen
+   * until the operator steps in (next() enters scene 0, goto(i) enters scene i).
+   */
+  restore(rundown: Rundown): boolean {
+    if (rundown.scenes.length === 0) return false
+    this.rundown = rundown
+    this.cursor = null
+    this.pausedCursor = null
+    return true
+  }
+
+  /** Returns the currently loaded or restored rundown scene list, if any. */
+  getRundown(): Rundown | null {
+    return this.rundown ? structuredClone(this.rundown) : null
+  }
+
   next(): RundownStatePayload | null {
-    return this.moveTo(this.cursor + 1)
+    if (!this.rundown) return null
+    return this.moveTo(this.cursor === null ? 0 : this.cursor + 1)
   }
 
   previous(): RundownStatePayload | null {
+    if (!this.rundown || this.cursor === null) return null
     return this.moveTo(this.cursor - 1)
   }
 
@@ -46,10 +67,10 @@ export class RundownController {
    * 64.2). Pauses the current scene, if a rundown is active and not already
    * interrupted. Returns the updated state (for a `rundown:state` broadcast
    * so the dashboard knows a scene is now paused underneath), or null if no
-   * rundown is loaded — nothing to pause.
+   * rundown is active (including restored-standby) — nothing to pause.
    */
   interrupt(): RundownStatePayload | null {
-    if (!this.rundown) return null
+    if (!this.rundown || this.cursor === null) return null
     if (this.pausedCursor === null) this.pausedCursor = this.cursor
     return this.buildState()
   }
@@ -81,7 +102,7 @@ export class RundownController {
   }
 
   private buildState(): RundownStatePayload | null {
-    if (!this.rundown) return null
+    if (!this.rundown || this.cursor === null) return null
     const scene = this.rundown.scenes[this.cursor]
     if (!scene) return null
     return {

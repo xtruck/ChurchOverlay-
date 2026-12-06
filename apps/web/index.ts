@@ -15,6 +15,7 @@ import { RegexDetector } from "../server/detector/regex-detector"
 import { KnownValidVerseIndex } from "../server/verse/known-valid-verse-index"
 import { MediaImportError, MediaLibrary } from "../server/media/media-library"
 import { SessionHistoryStore } from "../server/core/session-history-store"
+import { RundownStore } from "../server/core/rundown-store"
 import { SermonNotesGenerator } from "../server/ai/sermon-notes-generator"
 import {
   buildYouTubeDescription,
@@ -119,6 +120,24 @@ async function main() {
     })
   }
 
+  const rundownStore = new RundownStore({ rundownDir: dataDir })
+  try {
+    const rundownLoadReport = await rundownStore.load()
+    if (rundownLoadReport.quarantinedPath) {
+      logger.warn({
+        component: "server",
+        event: "rundown.load-recovered",
+        metadata: { loaded: rundownLoadReport.loaded, quarantined: true },
+      })
+    }
+  } catch (err) {
+    logger.warn({
+      component: "server",
+      event: "rundown.load-failed",
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
+
   // Bible Sources
   let frenchSource: GetBibleVerseSource | OfflineFallbackVerseSource = new GetBibleVerseSource()
   try {
@@ -196,6 +215,7 @@ async function main() {
     tokens,
     mediaLibrary,
     sessionHistoryStore,
+    rundownStore,
     verseConfirmationMode,
     sermonNotesGenerator: sermonNotesGen,
     sermonNotesEnabled: enableSermonNotes,
@@ -232,6 +252,7 @@ async function main() {
       verseConfirmationMode,
       enableSermonNotes,
       allowPhoneRemote,
+      savedRundown: appCoreHandle?.getSavedRundown() ?? null,
     })
 
   app.get("/api/status", (_req: Request, res: Response) => {

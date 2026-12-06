@@ -269,6 +269,188 @@
         ndiToggleBtn.disabled = false
       })
   })
+
+  // ARCHITECTURE.md section 137: OBS Studio control over local obs-websocket v5.
+  // Renderer never receives the password (only hasPassword boolean) and never
+  // sends arbitrary scene names — only names from OBS's last validated scene list.
+  const obsControlEnabledEl = document.getElementById("obs-control-enabled")
+  const obsControlPortEl = document.getElementById("obs-control-port")
+  const obsControlPasswordEl = document.getElementById("obs-control-password")
+  const obsControlSaveBtn = document.getElementById("obs-control-save-btn")
+  const obsControlStatusEl = document.getElementById("obs-control-status")
+  const obsControlErrorEl = document.getElementById("obs-control-error")
+  const obsControlScenesWrapEl = document.getElementById("obs-control-scenes-wrap")
+  const obsControlScenesEl = document.getElementById("obs-control-scenes")
+  const obsControlFollowEnabledEl = document.getElementById("obs-control-follow-enabled")
+  const obsControlVerseSceneEl = document.getElementById("obs-control-verse-scene")
+  const obsControlNormalSceneEl = document.getElementById("obs-control-normal-scene")
+  let currentObsStatus = null
+  let obsPollTimer = null
+
+  function populateObsSceneSelect(selectEl, scenes, selected) {
+    selectEl.textContent = ""
+    const noneOpt = document.createElement("option")
+    noneOpt.value = ""
+    noneOpt.textContent = t("obsControl.noneScene")
+    selectEl.appendChild(noneOpt)
+    const options = scenes.slice()
+    if (selected && !options.includes(selected)) options.push(selected)
+    options.forEach((name) => {
+      const opt = document.createElement("option")
+      opt.value = name
+      opt.textContent = name
+      selectEl.appendChild(opt)
+    })
+    selectEl.value = selected || ""
+  }
+
+  function renderObsControlStatus(status) {
+    if (!status) return
+    currentObsStatus = status
+    obsControlEnabledEl.checked = Boolean(status.enabled)
+    if (document.activeElement !== obsControlPortEl) {
+      obsControlPortEl.value = String(status.port || 4455)
+    }
+    obsControlPasswordEl.placeholder = status.hasPassword
+      ? t("obsControl.passwordSaved")
+      : t("obsControl.passwordPlaceholder")
+    obsControlFollowEnabledEl.checked = Boolean(status.sceneFollowEnabled)
+
+    const stateKey =
+      status.state === "CONNECTED"
+        ? "obsControl.state.connected"
+        : status.state === "CONNECTING" || status.state === "AUTHENTICATING"
+          ? "obsControl.state.connecting"
+          : status.state === "RECONNECTING"
+            ? "obsControl.state.reconnecting"
+            : "obsControl.state.disconnected"
+    const liveSuffix = status.state === "CONNECTED" && status.currentScene ? " · " + status.currentScene : ""
+    obsControlStatusEl.textContent = t(stateKey) + liveSuffix
+
+    if (status.lastError && status.state !== "CONNECTED") {
+      obsControlErrorEl.textContent = status.lastError
+      obsControlErrorEl.hidden = false
+    } else {
+      obsControlErrorEl.textContent = ""
+      obsControlErrorEl.hidden = true
+    }
+
+    const scenes = Array.isArray(status.scenes) ? status.scenes : []
+    obsControlScenesWrapEl.hidden = status.state !== "CONNECTED" || scenes.length === 0
+    obsControlScenesEl.textContent = ""
+    scenes.forEach((sceneName) => {
+      const btn = document.createElement("button")
+      btn.type = "button"
+      btn.className = sceneName === status.currentScene ? "btn-primary btn-small" : "btn-secondary btn-small"
+      btn.textContent = sceneName
+      btn.addEventListener("click", () => {
+        btn.disabled = true
+        window.churchOverlay
+          .obsSetScene(sceneName)
+          .then((result) => {
+            if (result && result.status) renderObsControlStatus(result.status)
+            if (result && !result.ok) log(result.error || t("obsControl.switchFailed"), "error")
+          })
+          .catch((err) => log(err.message, "error"))
+          .finally(() => {
+            btn.disabled = false
+          })
+      })
+      obsControlScenesEl.appendChild(btn)
+    })
+
+    populateObsSceneSelect(obsControlVerseSceneEl, scenes, status.verseScene || "")
+    populateObsSceneSelect(obsControlNormalSceneEl, scenes, status.normalScene || "")
+
+    if (status.enabled && !obsPollTimer) {
+      obsPollTimer = setInterval(() => {
+        window.churchOverlay.getObsStatus().then(renderObsControlStatus).catch(() => {})
+      }, 2000)
+    } else if (!status.enabled && obsPollTimer) {
+      clearInterval(obsPollTimer)
+      obsPollTimer = null
+    }
+  }
+
+  function saveObsControlConfig(reconnect) {
+    const portNum = Number(obsControlPortEl.value)
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      log(t("obsControl.invalidPort"), "error")
+      return
+    }
+    const payload = {
+      enabled: obsControlEnabledEl.checked,
+      port: portNum,
+      sceneFollowEnabled: obsControlFollowEnabledEl.checked,
+      verseScene: obsControlVerseSceneEl.value,
+      normalScene: obsControlNormalSceneEl.value,
+      reconnect: Boolean(reconnect),
+    }
+    const enteredPassword = obsControlPasswordEl.value
+    if (enteredPassword.length > 0) {
+      payload.password = enteredPassword
+    }
+    window.churchOverlay
+      .setObsConfig(payload)
+      .then((status) => {
+        obsControlPasswordEl.value = ""
+        renderObsControlStatus(status)
+      })
+      .catch((err) => log(err.message, "error"))
+  }
+
+  obsControlEnabledEl.addEventListener("change", () => saveObsControlConfig(false))
+  obsControlSaveBtn.addEventListener("click", () => saveObsControlConfig(true))
+  obsControlFollowEnabledEl.addEventListener("change", () => saveObsControlConfig(false))
+  obsControlVerseSceneEl.addEventListener("change", () => saveObsControlConfig(false))
+  obsControlNormalSceneEl.addEventListener("change", () => saveObsControlConfig(false))
+
+  // ARCHITECTURE.md section 141.3: dedicated Hall Screen (2nd monitor projector).
+  const hallScreenDisplayEl = document.getElementById("hall-screen-display")
+  const hallScreenToggleBtn = document.getElementById("hall-screen-toggle-btn")
+  const hallScreenStatusEl = document.getElementById("hall-screen-status")
+  const hallScreenUrlEl = document.getElementById("hall-screen-url")
+  const hallScreenCopyBtn = document.getElementById("hall-screen-copy-btn")
+  let currentHallScreenStatus = null
+
+  function renderHallScreenStatus(status) {
+    if (!status) return
+    currentHallScreenStatus = status
+    const displays = Array.isArray(status.displays) ? status.displays : []
+    hallScreenDisplayEl.textContent = ""
+    displays.forEach((d) => {
+      const opt = document.createElement("option")
+      opt.value = String(d.id)
+      opt.textContent = d.label + " (" + d.width + "×" + d.height + (d.primary ? " · " + t("hallScreen.primaryTag") : "") + ")"
+      hallScreenDisplayEl.appendChild(opt)
+    })
+    if (status.displayId !== null && status.displayId !== undefined) {
+      hallScreenDisplayEl.value = String(status.displayId)
+    }
+    hallScreenToggleBtn.textContent = t(status.active ? "hallScreen.close" : "hallScreen.open")
+    hallScreenStatusEl.textContent = t(status.active ? "hallScreen.stateOpen" : "hallScreen.stateClosed")
+    hallScreenUrlEl.value = status.hallUrl || ""
+  }
+
+  hallScreenToggleBtn.addEventListener("click", () => {
+    const active = Boolean(currentHallScreenStatus && currentHallScreenStatus.active)
+    const displayId = Number(hallScreenDisplayEl.value)
+    hallScreenToggleBtn.disabled = true
+    window.churchOverlay
+      .setHallScreen({ enabled: !active, ...(Number.isFinite(displayId) ? { displayId } : {}) })
+      .then(renderHallScreenStatus)
+      .catch((err) => log(err.message, "error"))
+      .finally(() => {
+        hallScreenToggleBtn.disabled = false
+      })
+  })
+  hallScreenCopyBtn.addEventListener("click", () => {
+    if (!hallScreenUrlEl.value) return
+    navigator.clipboard
+      .writeText(hallScreenUrlEl.value)
+      .then(() => log(t("log.obsLinkCopied"), "sent", { toast: true }))
+      .catch((err) => log(t("log.importFailed", { error: err.message }), "error"))
+  })
   const exportSessionBtn = document.getElementById("export-session-btn")
   const exportRehearsalBtn = document.getElementById("export-rehearsal-btn")
   const exportDiagnosticsBtn = document.getElementById("export-diagnostics-btn")
@@ -560,7 +742,10 @@
   // DETECTED reference — a fresh verse:pending REPLACES whatever was
   // showing before (the server itself already enforces "most recent
   // wins"; this mirrors that on the display side too).
+  let currentPendingVerse = null
+
   function showPendingVerse(verse) {
+    currentPendingVerse = verse
     versePendingTextEl.textContent = verse.text
     const ref = verse.reference
     versePendingRefEl.textContent = formatDisplayedReference(verse)
@@ -614,6 +799,7 @@
   }
 
   function clearPendingVerse() {
+    currentPendingVerse = null
     versePendingBannerEl.style.display = "none"
     livePreviewEl.classList.remove("has-pending")
     globalPendingBtn.style.display = "none"
@@ -624,6 +810,25 @@
   versePendingConfirmBtn.addEventListener("click", () => {
     sendJson({ id: crypto.randomUUID(), type: "verse:confirm-pending", timestamp: Date.now(), payload: null })
     log(t("log.sentVerseConfirmPending"), "sent")
+  })
+
+  // ARCHITECTURE.md section 141.2: quick edit or add-to-rundown on pending cards.
+  const versePendingEditBtn = document.getElementById("verse-pending-edit-btn")
+  const versePendingRundownBtn = document.getElementById("verse-pending-rundown-btn")
+  versePendingEditBtn.addEventListener("click", () => {
+    if (!currentPendingVerse || !currentPendingVerse.reference) return
+    const r = currentPendingVerse.reference
+    referenceInput.value = formatDisplayedReference(currentPendingVerse).split(" · ")[0] || (r.book + " " + r.chapter + ":" + r.verse)
+    schedulePreview(referenceInput.value.trim())
+    referenceInput.focus()
+    referenceInput.select()
+  })
+  versePendingRundownBtn.addEventListener("click", () => {
+    if (!currentPendingVerse || !currentPendingVerse.reference) return
+    const r = currentPendingVerse.reference
+    draftScenes.push({ kind: "verse", reference: { book: r.book, chapter: r.chapter, verse: r.verse } })
+    renderDraftSceneList()
+    log(t("livePreview.pendingAddedRundown", { reference: formatDisplayedReference(currentPendingVerse) }), "sent", { toast: true })
   })
 
   // ASR/transcription health (status:update) — see ARCHITECTURE.md's
@@ -859,6 +1064,7 @@
   // "Show" is an ordinary verse:override, validated again on the server.
   const sermonPrepInputEl = document.getElementById("sermon-prep-input")
   const sermonPrepImportBtn = document.getElementById("sermon-prep-import-btn")
+  const sermonPrepFileBtn = document.getElementById("sermon-prep-file-btn")
   const sermonPrepClearBtn = document.getElementById("sermon-prep-clear-btn")
   const sermonPrepStatusEl = document.getElementById("sermon-prep-status")
   const sermonPrepListEl = document.getElementById("sermon-prep-list")
@@ -898,8 +1104,36 @@
 
   if (!sermonPrepAvailable) {
     sermonPrepImportBtn.disabled = true
+    sermonPrepFileBtn.disabled = true
     sermonPrepClearBtn.disabled = true
   } else {
+    sermonPrepFileBtn.addEventListener("click", () => {
+      if (!window.churchOverlay.importSermonPrepFile) return
+      sermonPrepFileBtn.disabled = true
+      window.churchOverlay
+        .importSermonPrepFile()
+        .then((res) => {
+          if (!res || res.canceled) return
+          if (res.error) {
+            sermonPrepStatusEl.textContent = res.error
+            log(res.error, "error")
+            return
+          }
+          if (typeof res.text === "string") sermonPrepInputEl.value = res.text
+          if (res.outcome && res.outcome.ok) {
+            renderSermonPrep(res.outcome.result)
+          } else {
+            sermonPrepStatusEl.textContent = t("sermonPrep.failed")
+          }
+        })
+        .catch((err) => {
+          sermonPrepStatusEl.textContent = err.message || t("sermonPrep.failed")
+          log(err.message || t("sermonPrep.failed"), "error")
+        })
+        .finally(() => {
+          sermonPrepFileBtn.disabled = false
+        })
+    })
     sermonPrepImportBtn.addEventListener("click", () => {
       window.churchOverlay
         .importSermonPrep(String(sermonPrepInputEl.value))
@@ -1681,18 +1915,42 @@
     rundownSceneListEl.innerHTML = ""
     const nowEl = document.getElementById("rundown-now")
     if (!currentRundownState) {
-      const empty = document.createElement("div")
-      empty.className = "rundown-empty"
-      empty.textContent = t("rundown.empty")
-      rundownSceneListEl.appendChild(empty)
+      const hasRestored = loadedRundownScenes.length > 0
+      if (!hasRestored) {
+        const empty = document.createElement("div")
+        empty.className = "rundown-empty"
+        empty.textContent = t("rundown.empty")
+        rundownSceneListEl.appendChild(empty)
+        rundownPrevBtn.disabled = true
+        rundownNextBtn.disabled = true
+        renderSlot(document.getElementById("rundown-now-title"), document.getElementById("rundown-now-kind"), null)
+        renderSlot(document.getElementById("rundown-next-title"), document.getElementById("rundown-next-kind"), null)
+        document.getElementById("rundown-now-index").textContent = ""
+        document.getElementById("rundown-progress-text").textContent = t("rundown.empty")
+        document.getElementById("rundown-progress-bar").style.transform = "scaleX(0)"
+        nowEl.classList.remove("live", "interrupted")
+        return
+      }
+      // ARCHITECTURE.md section 136: restored scene list in standby — nothing
+      // on screen yet; Next enters scene 0 and any row jumps via scene:goto.
       rundownPrevBtn.disabled = true
-      rundownNextBtn.disabled = true
+      rundownNextBtn.disabled = false
       renderSlot(document.getElementById("rundown-now-title"), document.getElementById("rundown-now-kind"), null)
-      renderSlot(document.getElementById("rundown-next-title"), document.getElementById("rundown-next-kind"), null)
-      document.getElementById("rundown-now-index").textContent = ""
-      document.getElementById("rundown-progress-text").textContent = t("rundown.empty")
+      renderSlot(document.getElementById("rundown-next-title"), document.getElementById("rundown-next-kind"), loadedRundownScenes[0] || null)
+      document.getElementById("rundown-now-index").textContent = "0 / " + loadedRundownScenes.length
+      document.getElementById("rundown-progress-text").textContent = t("rundown.restoredReady", { total: loadedRundownScenes.length })
       document.getElementById("rundown-progress-bar").style.transform = "scaleX(0)"
       nowEl.classList.remove("live", "interrupted")
+      loadedRundownScenes.forEach((scene, index) => {
+        const row = buildSceneRow(scene, index)
+        if (index === 0) row.classList.add("next")
+        row.setAttribute("aria-label", sceneSummary(scene))
+        makeInteractive(row, () => {
+          sendJson({ id: crypto.randomUUID(), type: "scene:goto", timestamp: Date.now(), payload: { index } })
+          log(t("log.sentSceneGoto", { index }), "sent")
+        })
+        rundownSceneListEl.appendChild(row)
+      })
       return
     }
     rundownPrevBtn.disabled = false
@@ -2429,12 +2687,23 @@
   renderCanvasStage()
   renderCanvasInspector()
 
+  const MAX_RUNDOWN_SCENES = 200
+  const MAX_RUNDOWN_BYTES = 1024 * 1024
+
   rundownLoadBtn.addEventListener("click", () => {
     if (draftScenes.length === 0) {
       log(t("rundown.builder.emptyRundownError"), "error")
       return
     }
+    if (draftScenes.length > MAX_RUNDOWN_SCENES) {
+      log(t("rundown.builder.tooManyScenes", { max: MAX_RUNDOWN_SCENES }), "error")
+      return
+    }
     const rundown = { id: crypto.randomUUID(), title: t("rundown.defaultTitle"), scenes: draftScenes.slice() }
+    if (new TextEncoder().encode(JSON.stringify(rundown)).length > MAX_RUNDOWN_BYTES) {
+      log(t("rundown.builder.tooLarge"), "error")
+      return
+    }
     loadedRundownId = rundown.id
     loadedRundownScenes = draftScenes.slice()
     sendJson({ id: crypto.randomUUID(), type: "rundown:load", timestamp: Date.now(), payload: { rundown } })
@@ -2852,8 +3121,10 @@
       log(t("preview.notFound"), "error")
       return
     }
-    sendJson({ id: crypto.randomUUID(), type: "verse:override", timestamp: Date.now(), payload: reference })
-    log(t("log.sentVerseOverride", { reference: JSON.stringify(reference) }), "sent")
+    const payload = previewHighlight ? { ...reference, highlight: previewHighlight } : reference
+    sendJson({ id: crypto.randomUUID(), type: "verse:override", timestamp: Date.now(), payload })
+    log(t("log.sentVerseOverride", { reference: JSON.stringify(payload) }), "sent")
+    setPreviewHighlight("")
   })
 
   clearBtn.addEventListener("click", () => {
@@ -3489,16 +3760,67 @@
   const previewEl = document.getElementById("reference-preview")
   const previewRefEl = document.getElementById("reference-preview-ref")
   const previewTextEl = document.getElementById("reference-preview-text")
+  const previewActionsEl = document.getElementById("reference-preview-actions")
+  const previewPrevBtn = document.getElementById("preview-prev-btn")
+  const previewNextBtn = document.getElementById("preview-next-btn")
+  const previewHighlightBtn = document.getElementById("preview-highlight-btn")
+  const previewHighlightClearBtn = document.getElementById("preview-highlight-clear-btn")
+  const previewProjectBtn = document.getElementById("preview-project-btn")
+  const previewHighlightBadgeEl = document.getElementById("preview-highlight-badge")
+  const navBookSelectEl = document.getElementById("nav-book-select")
+  const navChapterInputEl = document.getElementById("nav-chapter-input")
+  const navVerseInputEl = document.getElementById("nav-verse-input")
+  const navStageBtn = document.getElementById("nav-stage-btn")
   let previewTimer = null
   let previewSeq = 0
-  // seq of the newest preview answered "not-found" by the server (the index
-  // rejected the reference); null otherwise. Lets Show refuse a reference the
-  // server has already said does not exist instead of sending it to be dropped.
   let previewNotFoundSeq = null
+  let previewedVerse = null
+  let previewHighlight = ""
+
+  function populateBookNavigator() {
+    const prev = navBookSelectEl.value || "john"
+    const isFr = window.i18n.getLanguage() === "fr"
+    navBookSelectEl.textContent = ""
+    Object.keys(FRENCH_BOOK_NAMES).forEach((bookId) => {
+      const opt = document.createElement("option")
+      opt.value = bookId
+      opt.textContent = isFr ? FRENCH_BOOK_NAMES[bookId] : capitalize(bookId)
+      navBookSelectEl.appendChild(opt)
+    })
+    navBookSelectEl.value = FRENCH_BOOK_NAMES[prev] ? prev : "john"
+  }
+  populateBookNavigator()
+  window.addEventListener("churchoverlay:languagechange", populateBookNavigator)
+
+  function stageFromNavigator() {
+    const book = navBookSelectEl.value
+    const chapter = Math.max(1, parseInt(navChapterInputEl.value, 10) || 1)
+    const verse = Math.max(1, parseInt(navVerseInputEl.value, 10) || 1)
+    const displayBook = window.i18n.getLanguage() === "fr" ? (FRENCH_BOOK_NAMES[book] || capitalize(book)) : capitalize(book)
+    referenceInput.value = displayBook + " " + chapter + ":" + verse
+    document.getElementById("reference-field").classList.remove("invalid")
+    schedulePreview(referenceInput.value)
+  }
+  navStageBtn.addEventListener("click", stageFromNavigator)
+  navBookSelectEl.addEventListener("change", stageFromNavigator)
+  navChapterInputEl.addEventListener("change", stageFromNavigator)
+  navVerseInputEl.addEventListener("change", stageFromNavigator)
+
+  function setPreviewHighlight(text) {
+    previewHighlight = typeof text === "string" ? text.trim().slice(0, 200) : ""
+    previewHighlightClearBtn.hidden = !previewHighlight
+    previewHighlightBadgeEl.hidden = !previewHighlight
+    previewHighlightBadgeEl.textContent = previewHighlight
+      ? t("preview.highlightActive", { text: previewHighlight })
+      : ""
+  }
 
   function hidePreview() {
     previewNotFoundSeq = null
+    previewedVerse = null
+    setPreviewHighlight("")
     previewEl.hidden = true
+    previewActionsEl.hidden = true
     previewRefEl.textContent = ""
     previewTextEl.textContent = ""
   }
@@ -3524,10 +3846,20 @@
     if (!payload || payload.seq !== previewSeq) return
     previewNotFoundSeq = !payload.verse && payload.reason === "not-found" ? payload.seq : null
     previewEl.hidden = false
+    setPreviewHighlight("")
     if (payload.verse) {
+      previewedVerse = payload.verse
       previewRefEl.textContent = formatDisplayedReference(payload.verse)
       previewTextEl.textContent = payload.verse.text
+      previewActionsEl.hidden = false
+      if (payload.verse.reference) {
+        if (FRENCH_BOOK_NAMES[payload.verse.reference.book]) navBookSelectEl.value = payload.verse.reference.book
+        navChapterInputEl.value = String(payload.verse.reference.chapter)
+        navVerseInputEl.value = String(payload.verse.reference.verse)
+      }
     } else {
+      previewedVerse = null
+      previewActionsEl.hidden = true
       previewRefEl.textContent = ""
       // "unavailable": the reference is valid but the Bible source did not answer.
       previewTextEl.textContent = t(payload.reason === "unavailable" ? "preview.unavailable" : "preview.notFound")
@@ -3543,6 +3875,38 @@
       if (suggestionsEl.childElementCount > 0) previewTextEl.appendChild(suggestionsEl)
     }
   }
+
+  function stepPreviewVerse(delta) {
+    if (!previewedVerse || !previewedVerse.reference) return
+    const r = previewedVerse.reference
+    const nextVerse = r.verse + delta
+    if (nextVerse < 1) return
+    const displayBook = window.i18n.getLanguage() === "fr" ? (FRENCH_BOOK_NAMES[r.book] || capitalize(r.book)) : capitalize(r.book)
+    referenceInput.value = displayBook + " " + r.chapter + ":" + nextVerse
+    schedulePreview(referenceInput.value)
+  }
+  previewPrevBtn.addEventListener("click", () => stepPreviewVerse(-1))
+  previewNextBtn.addEventListener("click", () => stepPreviewVerse(1))
+  previewHighlightBtn.addEventListener("click", () => {
+    if (!previewedVerse) return
+    const sel = window.getSelection ? String(window.getSelection()).trim() : ""
+    if (!sel || !previewedVerse.text.toLowerCase().includes(sel.toLowerCase())) {
+      log(t("preview.selectTextFirst"), "error")
+      return
+    }
+    setPreviewHighlight(sel)
+  })
+  previewHighlightClearBtn.addEventListener("click", () => setPreviewHighlight(""))
+  previewProjectBtn.addEventListener("click", () => {
+    if (!previewedVerse || !previewedVerse.reference) return
+    const r = previewedVerse.reference
+    const payload = previewHighlight
+      ? { book: r.book, chapter: r.chapter, verse: r.verse, highlight: previewHighlight }
+      : { book: r.book, chapter: r.chapter, verse: r.verse }
+    sendJson({ id: crypto.randomUUID(), type: "verse:override", timestamp: Date.now(), payload })
+    log(t("log.sentVerseOverride", { reference: JSON.stringify(payload) }), "sent")
+    setPreviewHighlight("")
+  })
 
   // Alt+Left / Alt+Right: one verse back/forward from the last verse shown.
   // An ordinary verse:override, so the server validates it; past the end of a
@@ -3875,10 +4239,30 @@
       .join("\n")
   }
 
+  const serviceSummaryPanelEl = document.getElementById("service-summary-panel")
+  const serviceSummaryModeToggleEl = document.getElementById("service-summary-mode-toggle")
+  const serviceSummaryEditorEl = document.getElementById("service-summary-editor")
+  const exportServiceSummaryPdfBtn = document.getElementById("export-service-summary-pdf-btn")
+
+  wireOptionGroup(serviceSummaryModeToggleEl, "summaryMode", (mode) => {
+    const editing = mode === "edit"
+    if (editing) {
+      serviceSummaryEditorEl.value = serviceSummaryResultEl.textContent || ""
+    } else {
+      serviceSummaryResultEl.textContent = serviceSummaryEditorEl.value
+    }
+    serviceSummaryResultEl.style.display = editing ? "none" : "block"
+    serviceSummaryEditorEl.style.display = editing ? "block" : "none"
+  })
+
+  serviceSummaryEditorEl.addEventListener("input", () => {
+    serviceSummaryResultEl.textContent = serviceSummaryEditorEl.value
+  })
+
   generateServiceSummaryBtn.addEventListener("click", () => {
     generateServiceSummaryBtn.disabled = true
     generateServiceSummaryBtn.textContent = t("serviceSummary.generating")
-    serviceSummaryResultEl.style.display = "none"
+    serviceSummaryPanelEl.style.display = "none"
     window.churchOverlay
       .generateServiceSummary(collectSermonNotesText())
       .then((result) => {
@@ -3887,12 +4271,38 @@
           return
         }
         serviceSummaryResultEl.textContent = result.summary
+        serviceSummaryEditorEl.value = result.summary
         serviceSummaryResultEl.style.display = "block"
+        serviceSummaryEditorEl.style.display = "none"
+        setActiveOption(serviceSummaryModeToggleEl, "summaryMode", "preview")
+        serviceSummaryPanelEl.style.display = "block"
       })
       .catch((err) => log(t("serviceSummary.error", { error: err.message }), "error"))
       .finally(() => {
         generateServiceSummaryBtn.disabled = false
         generateServiceSummaryBtn.textContent = t("serviceSummary.button")
+      })
+  })
+
+  exportServiceSummaryPdfBtn.addEventListener("click", () => {
+    const text = (serviceSummaryEditorEl.style.display !== "none"
+      ? serviceSummaryEditorEl.value
+      : serviceSummaryResultEl.textContent || "").trim()
+    if (!text) return
+    exportServiceSummaryPdfBtn.disabled = true
+    window.churchOverlay
+      .exportServiceSummaryPdf(text)
+      .then((result) => {
+        if (!result || result.canceled) return
+        if (result.error) {
+          log(result.error, "error")
+          return
+        }
+        log(t("serviceSummary.pdfExported", { path: result.path }), "sent", { toast: true })
+      })
+      .catch((err) => log(err.message, "error"))
+      .finally(() => {
+        exportServiceSummaryPdfBtn.disabled = false
       })
   })
 
@@ -3996,6 +4406,8 @@
   wireOptionGroup(uiLanguageToggleEl, "lang", (lang) => {
     window.i18n.setLanguage(lang)
     renderNdiStatus(currentNdiStatus)
+    renderHallScreenStatus(currentHallScreenStatus)
+    renderObsControlStatus(currentObsStatus)
     window.churchOverlay.setUiLanguage(lang).catch(() => {})
   })
   wireOptionGroup(verseConfirmationToggleEl, "confirmationMode", (mode) => {
@@ -4132,9 +4544,18 @@
         renderOverlayPreview(status.overlayUrl)
         setMediaOrigin(status.overlayUrl)
         renderNdiStatus(status.ndi)
+        renderHallScreenStatus(status.hallScreen)
+        renderObsControlStatus(status.obs)
         applyBranding(status.organizationName, status.accentColor)
         renderAsrStatus(status.asr)
         renderAiFeatures(status.aiFeatures)
+        if (status.savedRundown && Array.isArray(status.savedRundown.scenes) && status.savedRundown.scenes.length > 0 && !currentRundownState) {
+          loadedRundownId = status.savedRundown.id
+          loadedRundownScenes = status.savedRundown.scenes.slice()
+          draftScenes = status.savedRundown.scenes.slice()
+          renderDraftSceneList()
+          renderRundownSceneList()
+        }
         refreshLocalAsr()
         renderTally()
         renderMicHealth(null)

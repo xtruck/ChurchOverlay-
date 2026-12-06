@@ -125,11 +125,16 @@ paraphrase detection         verse:show): sections 121, 123, 124 (default OFF, p
 multiple translations        one extra French translation (Darby), live toggle: section 107
 offline Bible database       narrow French fallback only, not a general database: section 77
 branding engine              the bounded overlay style system, not a general engine: section 110
+automatic OBS control        desktop-only, loopback (127.0.0.1) obs-websocket v5, Tier 1
+                             operator-clicked switch + Tier 2 opt-in (default OFF) verse
+                             scene follow, SetCurrentProgramScene only — never stream/record
+                             or source/filter/audio edits: section 137
 ```
 
 Still locked: vector search, a general offline Bible database, cameras, MCP, ProPresenter,
-Planning Center, automatic OBS control, remote server, cloud synchronization, mobile app,
-dynamic plugins. Everything else above remains locked exactly as before.
+Planning Center, OBS stream/recording/source control or non-loopback OBS, remote server,
+cloud synchronization, mobile app, dynamic plugins. Everything else above remains locked
+exactly as before.
 
 ## 5. Never Bypass Architectural Boundaries
 

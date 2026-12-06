@@ -175,6 +175,9 @@ export class GroqProvider implements AsrProvider {
 
   // TASK 3: utterance-aligned chunking state
   private lastTranscriptText = ""
+  // True only when bufferedFrames begins with audio retained by flushWithOverlap().
+  // Seam deduplication must never run on non-overlapping chunks (ARCHITECTURE.md §138).
+  private bufferStartsWithOverlap = false
   private lastFlushTime = 0
   private transcribeChain: Promise<void> = Promise.resolve()
   private pendingTranscriptions = 0
@@ -313,6 +316,7 @@ export class GroqProvider implements AsrProvider {
     this.sequence = 0
     this.correlationId = generateUlid(this.now())
     this.lastTranscriptText = ""
+    this.bufferStartsWithOverlap = false
     this.lastFlushTime = this.now()
   }
 
@@ -373,6 +377,8 @@ export class GroqProvider implements AsrProvider {
     }
     this.bufferedFrames = []
     this.bufferedSampleCount = 0
+    this.bufferStartsWithOverlap = false
+    this.lastTranscriptText = ""
   }
 
   /**
@@ -418,13 +424,15 @@ export class GroqProvider implements AsrProvider {
     // after the await overwrote every frame sendAudio() pushed while the
     // request was in flight (and, when throttled, the samples flushSamples()
     // had just re-queued) — that speech never reached ASR.
+    const startsWithOverlap = this.bufferStartsWithOverlap
     this.bufferedFrames = overlapFrames
     this.bufferedSampleCount = overlapSamples
+    this.bufferStartsWithOverlap = true
     this.lastFlushTime = this.now()
 
     // Flush the main portion. If throttled, flushSamples() re-queues it in
     // front of the retained overlap and any audio that arrived meanwhile.
-    await this.flushSamples(samplesToFlush)
+    await this.flushSamples(samplesToFlush, startsWithOverlap)
   }
 
   /**
@@ -464,12 +472,13 @@ export class GroqProvider implements AsrProvider {
   /**
    * Flush a specific sample array (used for flushWithOverlap)
    */
-  private async flushSamples(samples: Int16Array): Promise<void> {
+  private async flushSamples(samples: Int16Array, startsWithOverlap: boolean): Promise<void> {
     // checkRateLimit() is the single authority for whether throttling may
     // be bypassed at the bounded-buffer ceiling; requeue denied samples here.
     if (!this.checkRateLimit(samples.length)) {
       this.bufferedFrames.unshift(samples)
       this.bufferedSampleCount += samples.length
+      this.bufferStartsWithOverlap = startsWithOverlap
       this.errorCallback?.(new RateLimitError(
         "Transcription en pause, reprise dans " + Math.round(DEFAULT_RATE_LIMIT_WINDOW_MS / 1000) + "s — débit élevé",
         undefined,
@@ -485,8 +494,8 @@ export class GroqProvider implements AsrProvider {
     // previous text. Queue depth stays bounded by the rate limiter above.
     // When nothing is in flight the request is dispatched synchronously.
     const run = this.pendingTranscriptions === 0
-      ? this.transcribeAndEmit(samples)
-      : this.transcribeChain.then(() => this.transcribeAndEmit(samples))
+      ? this.transcribeAndEmit(samples, startsWithOverlap)
+      : this.transcribeChain.then(() => this.transcribeAndEmit(samples, startsWithOverlap))
     this.pendingTranscriptions += 1
     const tracked = run.finally(() => {
       this.pendingTranscriptions -= 1
@@ -495,7 +504,7 @@ export class GroqProvider implements AsrProvider {
     await tracked
   }
 
-  private async transcribeAndEmit(samples: Int16Array): Promise<void> {
+  private async transcribeAndEmit(samples: Int16Array, startsWithOverlap: boolean): Promise<void> {
     try {
       const text = await this.transcribe(samples)
       if (text.trim().length === 0) {
@@ -513,9 +522,19 @@ export class GroqProvider implements AsrProvider {
         })
         return
       }
-      // TASK 3: text-level deduplication at seam
-      const dedupedText = this.deduplicateOverlap(this.lastTranscriptText, text)
+      // TASK 3 / section 138: seam deduplication runs ONLY when this chunk's
+      // leading audio came from an overlap flush — never on ordinary chunks,
+      // where stripping repeated words would drop a deliberate repetition.
+      const dedupedText = startsWithOverlap ? this.deduplicateOverlap(this.lastTranscriptText, text) : text
       this.lastTranscriptText = text // Store full text for next overlap check
+      if (dedupedText.trim().length === 0) {
+        this.logger?.debug({
+          component: "asr",
+          event: "transcript.empty-dropped",
+          metadata: { reason: "overlap-dedup" },
+        })
+        return
+      }
 
       this.sequence += 1
       this.transcriptCallback?.({
@@ -534,7 +553,9 @@ export class GroqProvider implements AsrProvider {
       // A 429 says "come back later": the operator is told transcription will
       // resume, so the chunk that was refused goes back in front of newer audio.
       // Without this its speech (possibly a verse reference) was silently lost.
-      if (err instanceof RateLimitError && err.type === "429") this.requeueRefusedChunk(samples)
+      if (err instanceof RateLimitError && err.type === "429") {
+        if (this.requeueRefusedChunk(samples)) this.bufferStartsWithOverlap = startsWithOverlap
+      }
       const error = err instanceof Error ? err : new Error(String(err))
       if (error instanceof GroqNetworkError) {
         this.logger?.warn({
@@ -561,7 +582,7 @@ export class GroqProvider implements AsrProvider {
    * AGENTS.md section 36). If it would not fit, it is dropped and logged, never
    * silently (sections 11 and 46).
    */
-  private requeueRefusedChunk(samples: Int16Array): void {
+  private requeueRefusedChunk(samples: Int16Array): boolean {
     const totalSamples = this.bufferedSampleCount + samples.length
     if ((totalSamples / SAMPLE_RATE) * 1000 > MAX_THROTTLED_BUFFER_MS) {
       this.logger?.warn({
@@ -569,10 +590,11 @@ export class GroqProvider implements AsrProvider {
         event: "asr.audio-discarded",
         metadata: { durationMs: Math.round((samples.length / SAMPLE_RATE) * 1000), reason: "rate-limited-buffer-full" },
       })
-      return
+      return false
     }
     this.bufferedFrames.unshift(samples)
     this.bufferedSampleCount = totalSamples
+    return true
   }
 
   /**
@@ -662,9 +684,11 @@ export class GroqProvider implements AsrProvider {
 
   private async flush(): Promise<void> {
     const samples = concatenateSamples(this.bufferedFrames, this.bufferedSampleCount)
+    const startsWithOverlap = this.bufferStartsWithOverlap
     this.bufferedFrames = []
     this.bufferedSampleCount = 0
-    await this.flushSamples(samples)
+    this.bufferStartsWithOverlap = false
+    await this.flushSamples(samples, startsWithOverlap)
   }
 
   private async transcribe(samples: Int16Array): Promise<string> {

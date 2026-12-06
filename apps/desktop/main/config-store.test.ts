@@ -645,3 +645,49 @@ test("ConfigStore: aiProvider round-trips, an older file loads without it, and a
     await assert.rejects(store.load(), /invalid aiProvider/)
   })
 })
+
+// ARCHITECTURE.md section 137: OBS control settings are optional (absent = disabled),
+// obsPassword is encrypted at rest, and invalid persisted values throw loudly.
+test("ConfigStore (section 137): OBS settings round-trip with encrypted password, and older files load without them", async () => {
+  await withTempDir(async (dir) => {
+    const path = join(dir, "config.json")
+    const codec = new FakeSecretCodec()
+    const store = new ConfigStore(path, codec)
+
+    await store.save({
+      ...SAMPLE_CONFIG,
+      obsEnabled: true,
+      obsPort: 4456,
+      obsPassword: "obs-secret-password",
+      obsSceneFollowEnabled: true,
+      obsVerseScene: "Camera + verse",
+      obsNormalScene: "Camera",
+    })
+
+    const raw = await readFile(path, "utf8")
+    assert.equal(raw.includes("obs-secret-password"), false, "OBS password must never be stored in plaintext")
+    assert.equal(raw.includes("obsPasswordEncrypted"), true)
+
+    const loaded = await store.load()
+    assert.equal(loaded?.obsEnabled, true)
+    assert.equal(loaded?.obsPort, 4456)
+    assert.equal(loaded?.obsPassword, "obs-secret-password")
+    assert.equal(loaded?.obsSceneFollowEnabled, true)
+    assert.equal(loaded?.obsVerseScene, "Camera + verse")
+    assert.equal(loaded?.obsNormalScene, "Camera")
+
+    // Older config without OBS fields loads cleanly with all OBS fields absent (= disabled).
+    await store.save(SAMPLE_CONFIG)
+    const older = await store.load()
+    assert.equal(older?.obsEnabled, undefined)
+    assert.equal(older?.obsPort, undefined)
+    assert.equal(older?.obsPassword, undefined)
+    assert.equal(older?.obsSceneFollowEnabled, undefined)
+
+    // Invalid obsPort is loud corruption.
+    const parsed = JSON.parse(await readFile(path, "utf8"))
+    parsed.obsPort = 99999
+    await writeFile(path, JSON.stringify(parsed))
+    await assert.rejects(store.load(), /invalid obsPort/)
+  })
+})

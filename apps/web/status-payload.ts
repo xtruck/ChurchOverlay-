@@ -1,4 +1,4 @@
-import type { DisplayMode, VerseConfirmationMode } from "../../packages/contracts"
+import type { DisplayMode, Rundown, VerseConfirmationMode } from "../../packages/contracts"
 
 /**
  * The operator/setup interface's display-language union. Deliberately
@@ -81,6 +81,7 @@ export type WebStatusPayload = {
   readonly remoteUrl: string
   readonly stageUrl: string
   readonly liveUrl: string
+  readonly savedRundown?: Rundown | null
 }
 
 export type WebStatusPayloadInput = {
@@ -93,6 +94,7 @@ export type WebStatusPayloadInput = {
   readonly verseConfirmationMode: VerseConfirmationMode
   readonly enableSermonNotes: boolean
   readonly allowPhoneRemote: boolean
+  readonly savedRundown?: Rundown | null
 }
 
 export function buildStatusPayload(input: WebStatusPayloadInput): WebStatusPayload {
@@ -112,5 +114,6 @@ export function buildStatusPayload(input: WebStatusPayloadInput): WebStatusPaylo
     remoteUrl: urls.remote,
     stageUrl: urls.stage,
     liveUrl: urls.live,
+    ...(input.savedRundown !== undefined ? { savedRundown: input.savedRundown } : {}),
   }
 }
