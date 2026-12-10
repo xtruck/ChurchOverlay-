@@ -40,7 +40,7 @@
   "dependencies": {
     "dotenv": "^18.0.9",
     "express": "^5.3.0",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   },
   "build": {
     "afterPack": "scripts/apply-fuses.cjs",
