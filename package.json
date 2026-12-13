@@ -22,7 +22,8 @@
     "dry-run": "tsc && node dist/scripts/dry-run.js",
     "rebuild:native": "electron-rebuild -f -w @stagetimerio/grandiose",
     "package": "npm run build && npm run rebuild:native && electron-builder --dir",
-    "dist": "npm run build && npm run rebuild:native && electron-builder"
+    "dist": "npm run build && npm run rebuild:native && electron-builder",
+    "bundle:parakeet": "npm run build && node dist/scripts/bundle-parakeet.js"
   },
   "devDependencies": {
     "@electron/fuses": "^2.1.3",
@@ -93,7 +94,18 @@
       "target": "AppImage",
       "icon": "assets/icons/icon.png",
       "category": "AudioVideo"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "build/parakeet",
+        "to": "parakeet",
+        "filter": [
+          "**/*",
+          "!runtime.staging/**",
+          "!**/*.part"
+        ]
+      }
+    ]
   },
   "optionalDependencies": {
     "@stagetimerio/grandiose": "^0.2.0"

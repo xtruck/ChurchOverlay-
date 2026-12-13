@@ -6984,3 +6984,22 @@ The owner asked that the animated background follow what the verse is about (a v
 - **163.2 Local, deterministic choice** (`apps/overlay/public/verse-theme.js`): 18 themes (fire, burning bush, spirit, dove, repentance, cross, communion, vine, harvest, shepherd, light, lamp, water, peace, creation, strength, hope, praise), each tied to one of the 15 filmed loops. A theme scores 3 when the reference is its classic chapter (Psalm 23, Psalm 51, Acts 2, Exodus 3, John 15…) and 1 per word of the verse (primary and secondary translation, French and English, accents folded) that starts with one of its stems; stems under 4 letters match whole words only, so "sin" never fires in "signe". No clear theme gives one of five calm neutral films. "auto-random" hashes the reference (FNV-1a) into the 15 films. Same verse, same film, so OBS, the hall screen and the preview agree. No model, no network.
 - **163.3 Overlay** (`apps/overlay/public/overlay.js`): `resolveAuto` turns an automatic id into the film of the last `verse:show` (rays of light before the first verse); `syncBackgrounds` reloads only when the resolved film changes, and reduced motion still shows the film's still frame.
 - **163.4 Clips still missing** for an exact match: rain or water washing (repentance now uses dawn mist), a storm at sea, praying hands, an open Bible, a crowd in worship. They can be added as new `film-*` loops (Pexels licence) and mapped in `THEMES`.
+
+## 165. The Local Engine Ships in the Installer; an 8 GB, No-GPU PC (owner request, 2026-12-13)
+
+The owner asked that the local features work straight after installing the app, with the cloud kept for speed, and that the app run on a CPU-only PC with 8 GB of RAM.
+
+### 165.1 What ships
+- The release workflow runs `scripts/bundle-parakeet.ts` before electron-builder. It reuses `ParakeetInstaller` (same pinned URLs, same SHA-256 checks, same `engine.json` marker) to fill `build/parakeet`, and electron-builder copies it to `resources/parakeet` (`extraResources`). Development builds and builds without that folder behave exactly as before.
+- At start, `getParakeetInstaller()` uses the bundled copy when its status is `ready` (read-only, under Program Files) and otherwise the copy downloaded into the user's data (section 161). Nothing is downloaded at service start.
+- **Measured here:** the bundle is 695 MB on disk (runtime 24 MB, int8 model 671 MB) and 446 MB once compressed with LZMA (xz -9), which is what NSIS's maximum compression uses. The installer therefore grows by roughly 450 MB, and the installed app by roughly 700 MB. The model host (huggingface.co) is unreachable from the build container, so the files used for this measurement came from the earlier benchmark; their four SHA-256 match the manifest.
+
+### 165.2 Defaults (`local-engine-defaults.ts`)
+- An unset `localAsrEnabled` is **on** when the bundled engine is ready and the PC has at least 6 GiB of physical memory (`BUNDLED_ENGINE_MIN_RAM_BYTES`). A PC sold as 8 GB reports 7.7-7.9 GB and stays above; a 4 GB PC keeps the engine off until the operator turns it on.
+- An unset `localAsrEngine` is `parakeet` when the bundled engine is ready, else `whisper.cpp` as before. An explicit operator choice always wins.
+- The strategy stays cloud-first: Deepgram or Groq carry the speech while the internet works, Parakeet takes over on a failure and the chain returns to the cloud by itself (section 115). The engine is warmed at service start so the switch has no load delay.
+
+### 165.3 Memory budget on 8 GB without a GPU
+- Parakeet holds about 0.9-1.2 GB while it runs (section 161.1, measured) and uses half the logical cores at most (section 139).
+- The Electron main and GPU processes measured about 0.25 GB at start in the build container (no dashboard window open, Linux); the server core measured 61 MB resident in dry-run. With the dashboard and overlay windows the app is expected around 0.6-0.9 GB without the local engine and 1.6-2.1 GB with it. **Not measured on Windows or on the owner's PC.**
+- Windows 11 itself uses about 3-3.5 GB and OBS 0.4-1 GB, which leaves about 1.5-2.5 GB free on an 8 GB PC with everything open. That fits; a 4 GB PC does not, hence the threshold above.

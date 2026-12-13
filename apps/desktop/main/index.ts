@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, s
 import { validateCustomBibleApiUrl } from "./custom-bible-url"
 import { dashboardQueryFor, windowOptionsFor, windowsChromeFor } from "./windows-chrome"
 import { randomBytes } from "node:crypto"
-import { cpus, networkInterfaces, release } from "node:os"
+import { cpus, networkInterfaces, release, totalmem } from "node:os"
 import { join } from "node:path"
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import { startAppCore, type AppCoreHandle } from "../../server/core/app-core"
@@ -47,6 +47,7 @@ import { LocalAsrInstaller, LOCAL_MODELS, type LocalAsrInstallState, type LocalM
 import { FasterWhisperInstaller, type FasterWhisperInstallState } from "./faster-whisper-installer"
 import { ParakeetInstaller, type ParakeetInstallState } from "./parakeet-installer"
 import { PARAKEET_DOWNLOAD_MB } from "./parakeet-manifest"
+import { resolveLocalEngine, type ResolvedLocalEngine } from "./local-engine-defaults"
 import { spawnUtilityProcess } from "./utility-process-spawn"
 import { SermonNotesGenerator } from "../../server/ai/sermon-notes-generator"
 import { buildServiceSummaryInput, SERVICE_SUMMARY_SYSTEM_PROMPT } from "../../server/ai/service-summary"
@@ -278,6 +279,9 @@ function markLocalEngineAbandoned(info: { attempts: number }): void {
 let localAsrInstaller: LocalAsrInstaller | null = null
 let fasterWhisperInstaller: FasterWhisperInstaller | null = null
 let parakeetInstaller: ParakeetInstaller | null = null
+let bundledParakeetInstaller: ParakeetInstaller | null = null
+/** Section 165: what the last service start used, defaults applied (for the dashboard). */
+let resolvedLocalEngine: ResolvedLocalEngine | null = null
 
 type LocalEngine = "whisper.cpp" | "faster-whisper" | "parakeet"
 
@@ -686,13 +690,16 @@ async function startServicesNow(config: AppConfig): Promise<StartedServices> {
     : null
   // Offline last resort, only when the operator enabled it AND the engine
   // is actually installed — never a surprise download at service start.
-  const localModel: LocalModelId = config.localAsrModel ?? "base"
-  const localEngine: LocalEngine = config.localAsrEngine ?? "whisper.cpp"
+  // Section 165: the installer ships Parakeet; an unset choice uses it on a PC with room for it.
+  const resolvedLocal = await resolveLocalEngineFor(config)
+  const localModel: LocalModelId = resolvedLocal.model
+  const localEngine: LocalEngine = resolvedLocal.engine
   // Section 139. When the engine carries every sentence it is limited to half the
   // logical cores so OBS, NDI and the dashboard keep the rest (measured, section 139).
   const offlineFirst = config.asrStrategy === "offline-first"
   const localThreads = localEngineThreads(cpus().length)
-  const localStatus = config.localAsrEnabled ? await getLocalEngineStatus(localEngine, localModel) : null
+  const localStatus = resolvedLocal.enabled ? await getLocalEngineStatus(localEngine, localModel) : null
+  resolvedLocalEngine = resolvedLocal
   await localWhisperServer?.stop()
   localWhisperServer = null
   localAsr = null
@@ -1369,9 +1376,9 @@ function currentAsrStatus(): {
     aiReady: activeConfig ? aiProviderReady(activeConfig) : false,
     strategy: activeConfig?.asrStrategy ?? "streaming-first",
     autoGain: activeConfig?.autoGain ?? true,
-    localEnabled: activeConfig?.localAsrEnabled ?? false,
-    localModel: activeConfig?.localAsrModel ?? "base",
-    localEngine: activeConfig?.localAsrEngine ?? "whisper.cpp",
+    localEnabled: resolvedLocalEngine?.enabled ?? activeConfig?.localAsrEnabled ?? false,
+    localModel: resolvedLocalEngine?.model ?? activeConfig?.localAsrModel ?? "base",
+    localEngine: resolvedLocalEngine?.engine ?? activeConfig?.localAsrEngine ?? "whisper.cpp",
     localActive: localAsr !== null && !localEngineAbandoned,
   }
 }
@@ -1392,9 +1399,35 @@ function getFasterWhisperInstaller(): FasterWhisperInstaller {
   return fasterWhisperInstaller
 }
 
-function getParakeetInstaller(): ParakeetInstaller {
+function getDownloadedParakeetInstaller(): ParakeetInstaller {
   if (!parakeetInstaller) parakeetInstaller = new ParakeetInstaller({ rootDir: join(app.getPath("userData"), "parakeet") })
   return parakeetInstaller
+}
+
+/**
+ * Section 165: the copy shipped by the installer (resources/parakeet, read-only).
+ * Null in development or when the build did not include it.
+ */
+function getBundledParakeetInstaller(): ParakeetInstaller | null {
+  if (!app.isPackaged) return null
+  if (!bundledParakeetInstaller) bundledParakeetInstaller = new ParakeetInstaller({ rootDir: join(process.resourcesPath, "parakeet") })
+  return bundledParakeetInstaller
+}
+
+async function bundledParakeetReady(): Promise<boolean> {
+  const bundled = getBundledParakeetInstaller()
+  return bundled !== null && (await bundled.status()).state === "ready"
+}
+
+/** The bundled copy when it is complete, otherwise the one downloaded into the user's data. */
+async function getParakeetInstaller(): Promise<ParakeetInstaller> {
+  const bundled = getBundledParakeetInstaller()
+  if (bundled && (await bundled.status()).state === "ready") return bundled
+  return getDownloadedParakeetInstaller()
+}
+
+async function resolveLocalEngineFor(config: Pick<AppConfig, "localAsrEnabled" | "localAsrEngine" | "localAsrModel">): Promise<ResolvedLocalEngine> {
+  return resolveLocalEngine(config, { bundledReady: await bundledParakeetReady(), totalMemBytes: totalmem() })
 }
 
 function toModelId(value: unknown): LocalModelId {
@@ -1408,7 +1441,7 @@ function toEngine(value: unknown): LocalEngine {
 type LocalEngineState = LocalAsrInstallState | FasterWhisperInstallState | ParakeetInstallState
 
 function getLocalEngineStatus(engine: LocalEngine, model: LocalModelId): Promise<LocalEngineState> {
-  if (engine === "parakeet") return getParakeetInstaller().status() // one model: base/small does not apply
+  if (engine === "parakeet") return getParakeetInstaller().then((i) => i.status()) // one model: base/small does not apply
   return engine === "faster-whisper" ? getFasterWhisperInstaller().status(model) : getLocalAsrInstaller().status(model)
 }
 
@@ -1421,7 +1454,7 @@ const LOCAL_DOWNLOAD_MB: Readonly<Record<LocalEngine, Readonly<Record<LocalModel
 
 ipcMain.handle("get-local-asr-status", async (_event, model: unknown, engine: unknown) => {
   const id = toModelId(model ?? activeConfig?.localAsrModel)
-  const kind = toEngine(engine ?? activeConfig?.localAsrEngine)
+  const kind = toEngine(engine ?? activeConfig?.localAsrEngine ?? resolvedLocalEngine?.engine)
   return { install: await getLocalEngineStatus(kind, id), sizeMb: LOCAL_DOWNLOAD_MB[kind][id], engine: kind, asr: currentAsrStatus() }
 })
 
@@ -1435,7 +1468,7 @@ ipcMain.handle("install-local-asr", async (event, model: unknown, engine: unknow
   }
   const result: LocalEngineState =
     kind === "parakeet"
-      ? await getParakeetInstaller().install(onProgress)
+      ? await (await getParakeetInstaller()).install(onProgress)
       : kind === "faster-whisper"
         ? await getFasterWhisperInstaller().install(id, onProgress)
         : await getLocalAsrInstaller().install(id, onProgress)
@@ -1449,7 +1482,7 @@ ipcMain.handle("set-local-asr", async (_event, payload: unknown) => {
     ...existing,
     localAsrEnabled: body.enabled === true,
     localAsrModel: toModelId(body.model ?? existing.localAsrModel),
-    localAsrEngine: toEngine(body.engine ?? existing.localAsrEngine),
+    localAsrEngine: toEngine(body.engine ?? existing.localAsrEngine ?? resolvedLocalEngine?.engine),
   }))
   if (!updated) throw new Error("Services are not configured yet.")
   await startServices(updated)
