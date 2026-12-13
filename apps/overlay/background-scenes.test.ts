@@ -2,14 +2,13 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { OVERLAY_BACKGROUNDS, OVERLAY_FILM_BACKGROUNDS, OVERLAY_SCENE_BACKGROUNDS } from "../../packages/contracts/overlay-style"
+import { OVERLAY_BACKGROUNDS, OVERLAY_FILM_BACKGROUNDS } from "../../packages/contracts/overlay-style"
 
 /**
  * ARCHITECTURE.md section 147: the animated background list lives in
  * packages/contracts, but the overlay page, the dashboard and the gallery are
  * plain files that cannot import it. These source guards keep every copy in
- * step, so a scene can never be selectable yet unstyled, unnamed, or animated
- * in a way OBS has to composite on the CPU.
+ * step, so a background can never be selectable yet unplayable or unnamed.
  */
 const REPO_ROOT = join(__dirname, "..", "..", "..")
 const read = (...p: string[]) => readFileSync(join(REPO_ROOT, ...p), "utf8")
@@ -27,21 +26,7 @@ test("overlay.js's own background list matches the contract exactly", () => {
   assert.deepEqual(inJs, [...OVERLAY_BACKGROUNDS])
 })
 
-test("every scene has a display rule and DOM markup in the overlay page", () => {
-  assert.ok(overlayHtml.includes('id="scene-backdrop"'), "the scene backdrop container is missing")
-  for (const scene of OVERLAY_SCENE_BACKGROUNDS) {
-    assert.ok(
-      overlayHtml.includes(`html[data-scene="${scene}"] .scene-${scene} { display: block; }`),
-      `index.html has no display rule for scene-${scene}`,
-    )
-    assert.ok(overlayHtml.includes(`scene scene-${scene}`), `index.html has no markup for scene-${scene}`)
-  }
-  // Exactly five scenes are styled: a renamed scene id would leave an orphan rule.
-  const rules = [...overlayHtml.matchAll(/html\[data-scene="([a-z-]+)"\] \.scene-[a-z-]+ \{ display: block; \}/g)].map((m) => m[1])
-  assert.deepEqual(rules, [...OVERLAY_SCENE_BACKGROUNDS])
-})
-
-test("every scene and the picker labels have an English and a French name", () => {
+test("every background and the picker labels have an English and a French name", () => {
   for (const key of ["overlay.backgroundTitle", "overlay.backgroundHint", "overlay.backgroundIntensity", "overlay.backgroundVeil"]) {
     assert.equal([...i18n.matchAll(new RegExp(`"${key.replace(".", "\\.")}":`, "g"))].length, 2, `${key} must exist in both languages`)
   }
@@ -63,54 +48,15 @@ test("the dashboard builds the background picker from meta and never drops backg
   assert.ok(dashboardHtml.includes('id="ov-bg-intensity"') && dashboardHtml.includes('id="ov-bg-veil"'), "the intensity and veil sliders are missing")
 })
 
-test("scenes freeze under prefers-reduced-motion", () => {
-  const media = overlayHtml.match(/@media \(prefers-reduced-motion: reduce\) \{[^@]*?#scene-backdrop[^}]*?\{[^}]*?animation: none;/s)
-  assert.ok(media, "the reduced-motion block must stop every scene animation")
-})
-
-test("gallery previews every scene through the validated hook", () => {
+test("gallery previews every background through the validated hook", () => {
   assert.ok(overlayJs.includes("__setGalleryBackground"), "overlay.js does not expose the gallery hook")
   const select = gallery.match(/<select id="scene">([\s\S]*?)<\/select>/)
   assert.ok(select, "the gallery scene select is missing")
   const options = [...(select[1] ?? "").matchAll(/value="([a-z-]+)"/g)].map((m) => m[1])
-  for (const scene of [...OVERLAY_SCENE_BACKGROUNDS, ...OVERLAY_FILM_BACKGROUNDS]) {
-    assert.ok(options.includes(scene), `the gallery cannot preview ${scene}`)
+  for (const bg of OVERLAY_BACKGROUNDS) {
+    assert.ok(options.includes(bg), `the gallery cannot preview ${bg}`)
   }
   assert.ok(gallery.includes("background: \"none\""), "the gallery's overlay:style payload must carry background")
-})
-
-test("every scene keyframe animates ONLY transform and opacity (GPU-compositable in OBS)", () => {
-  const blocks = [...overlayHtml.matchAll(/@keyframes (scene-[a-z-]+) \{((?:[^{}]|\{[^{}]*\})*)\}/g)]
-  assert.ok(blocks.length >= 8, `expected the scene keyframes, found ${blocks.length}`)
-  const FORBIDDEN = /\b(?:width|height|top|left|right|bottom|margin|padding|border|filter|background|box-shadow|font-size)\s*:/
-  for (const [, name, body] of blocks) {
-    const rules = body ?? ""
-    assert.ok(!FORBIDDEN.test(rules), `@keyframes ${name} animates layout/paint properties: only transform and opacity are allowed`)
-  }
-})
-
-test("the fire and liquid warps are ANIMATED SVG turbulence, applied only when motion is allowed", () => {
-  // The warp (feTurbulence + feDisplacementMap, SMIL-morphed) is what makes
-  // the flames writhe and the liquid roll; without <animate> the scenes would
-  // be static blobs again — the exact regression this pass fixes.
-  for (const id of ["scene-fire-warp", "scene-liquid-warp"]) {
-    const filter = overlayHtml.match(new RegExp(`<filter id="${id}"[\\s\\S]*?<\\/filter>`))
-    assert.ok(filter, `the ${id} filter is missing from index.html`)
-    assert.ok(filter[0].includes("feTurbulence") && filter[0].includes("feDisplacementMap"), `${id} must be a turbulence displacement`)
-    assert.ok(filter[0].includes("<animate"), `${id} must animate its noise via SMIL or the scene is a static blob`)
-  }
-  // The filters are paint-time effects (not composited transforms), so they
-  // must be attached ONLY under prefers-reduced-motion: no-preference —
-  // otherwise reduced-motion would keep the fire boiling.
-  const start = overlayHtml.indexOf("@media (prefers-reduced-motion: no-preference)")
-  assert.notEqual(start, -1, "the warp filters must be gated behind prefers-reduced-motion: no-preference")
-  const block = overlayHtml.slice(start, overlayHtml.indexOf("\n  }", start))
-  for (const id of ["scene-fire-warp", "scene-liquid-warp"]) {
-    const uses = [...overlayHtml.matchAll(new RegExp(`url\\(#${id}\\)`, "g"))].map((m) => m.index ?? 0)
-    assert.ok(uses.length > 0, `${id} is never applied to a scene layer`)
-    const end = start + block.length
-    assert.ok(uses.every((index) => index >= start && index < end), `${id} must only be applied inside the no-preference media block`)
-  }
 })
 
 test("section 147.4: filmed backgrounds play ONLY local files named from the closed list, and freeze to a still under reduced motion", () => {
@@ -133,4 +79,22 @@ test("the encoding script maps exactly the contract's film ids", () => {
   const script = read("scripts", "encode-film-backgrounds.mjs")
   const mapped = [...script.matchAll(/^\s+\d+: "(film-[a-z-]+)",$/gm)].map((m) => m[1])
   assert.deepEqual([...mapped].sort(), [...OVERLAY_FILM_BACKGROUNDS].sort())
+})
+
+// Section 147.5: the five drawn CSS scenes were removed on request; only the
+// real filmed loops (and the nature video) remain. Nothing of them may linger
+// in the contract, the page, the script, the translations or the gallery.
+test("section 147.5: the drawn CSS scenes are gone everywhere", () => {
+  const OLD = ["pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds"]
+  assert.deepEqual([...OVERLAY_BACKGROUNDS], ["none", "nature", ...OVERLAY_FILM_BACKGROUNDS])
+  for (const id of OLD) {
+    assert.ok(!(OVERLAY_BACKGROUNDS as readonly string[]).includes(id), `${id} is still in the contract`)
+    for (const [name, source] of [["index.html", overlayHtml], ["overlay.js", overlayJs], ["i18n.js", i18n], ["card-gallery.mjs", gallery]] as const) {
+      assert.ok(!source.includes(`"${id}"`) && !source.includes(`scene-${id}`), `${name} still mentions ${id}`)
+    }
+  }
+  for (const leftover of ["scene-backdrop", "data-scene", "scene-fire-warp", "scene-liquid-warp", "@keyframes scene-"]) {
+    assert.ok(!overlayHtml.includes(leftover), `index.html still contains ${leftover}`)
+    assert.ok(!overlayJs.includes(leftover), `overlay.js still contains ${leftover}`)
+  }
 })
