@@ -38,24 +38,44 @@ export type OverlayBrandFont = (typeof OVERLAY_BRAND_FONTS)[number]
  * Section 147: what plays BEHIND the verse card. "none" is the plain palette
  * gradient (the classic look), "nature" is the local video loop that the
  * ?background=nature URL parameter already offered — now operator-selectable —
- * and the rest are pure-CSS animated scenes (no media download, transform and
+ * the five scenes are pure-CSS animations (no media download, transform and
  * opacity only, static under prefers-reduced-motion):
  * pentecost-fire (rising embers), winepress (slow pressed-grape flows),
  * glory-rays (light from above), living-water (baptismal ripples) and
- * heavenly-clouds (dawn drifting through).
+ * heavenly-clouds (dawn drifting through), and the "film-*" ids are real
+ * filmed loops (Pexels licence, credited in THIRD_PARTY_NOTICES.md) played
+ * from local files beside nature-loop.mp4, never from the network.
  */
-export const OVERLAY_BACKGROUNDS = [
-  "none",
-  "nature",
-  "pentecost-fire",
-  "winepress",
-  "glory-rays",
-  "living-water",
-  "heavenly-clouds",
+export const OVERLAY_SCENE_BACKGROUNDS = ["pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds"] as const
+export const OVERLAY_FILM_BACKGROUNDS = [
+  "film-burning-bush",
+  "film-light-rays",
+  "film-misty-mountain",
+  "film-starry-sky",
+  "film-bokeh-lights",
+  "film-dawn-mist",
+  "film-calm-sea",
+  "film-bread-wine",
+  "film-pentecost-flames",
+  "film-grapes",
+  "film-shepherd",
+  "film-wheat-harvest",
+  "film-oil-lamp",
+  "film-doves",
+  "film-cross-sunset",
 ] as const
+export const OVERLAY_BACKGROUNDS = ["none", "nature", ...OVERLAY_SCENE_BACKGROUNDS, ...OVERLAY_FILM_BACKGROUNDS] as const
 export type OverlayBackground = (typeof OVERLAY_BACKGROUNDS)[number]
-/** The scene ids only (nature is video, none is plain): CSS and i18n parity guards key off this. */
-export const OVERLAY_SCENE_BACKGROUNDS = OVERLAY_BACKGROUNDS.filter((b) => b !== "none" && b !== "nature") as ["pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds"]
+export type OverlaySceneBackground = (typeof OVERLAY_SCENE_BACKGROUNDS)[number]
+export type OverlayFilmBackground = (typeof OVERLAY_FILM_BACKGROUNDS)[number]
+
+/**
+ * Section 147.4: how strongly a video background shows. `backgroundIntensity`
+ * is the video's opacity over the palette gradient (lower = calmer, more
+ * muted); `backgroundVeil` is how dark the readability veil over it is.
+ */
+export const BACKGROUND_INTENSITY = { min: 0.2, max: 1, default: 0.85 } as const
+export const BACKGROUND_VEIL = { min: 0, max: 0.8, default: 0.3 } as const
 
 export const OVERLAY_PALETTE_GROUPS = ["classic", "light", "liturgical", "bold", "high-contrast", "clear-text"] as const
 export type OverlayPaletteGroup = (typeof OVERLAY_PALETTE_GROUPS)[number]
@@ -108,6 +128,10 @@ export interface OverlayStyleSettings {
   transition: OverlayTransition
   /** Section 147. Absent in settings stored before it existed: normalizes to "none" (the classic gradient). */
   background: OverlayBackground
+  /** Section 147.4. Absent in older settings: normalizes to BACKGROUND_INTENSITY.default. */
+  backgroundIntensity: number
+  /** Section 147.4. Absent in older settings: normalizes to BACKGROUND_VEIL.default. */
+  backgroundVeil: number
   brand: { name: OverlayBrandName; logo: OverlayBrandLogo }
 }
 

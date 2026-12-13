@@ -103,13 +103,18 @@
   html.nature-background #nature-backdrop { display: block; }
   /* ARCHITECTURE.md section 141.3: solid black mode (?bg=black / ?fond=noir) for hall projectors. */
   html.bg-black, html.bg-black body { background: #000000 !important; }
-  #nature-background-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
-  #nature-background-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5, 10, 17, 0.06), rgba(5, 10, 17, 0.26)); }
-  html.nature-video-ready #nature-background-video { opacity: 1; }
+  /* Section 147.4: --bg-intensity is how much of the video shows (0.2-1) and
+     --bg-veil how dark the readability veil over it is (0-0.8); both come
+     from the operator's overlay style. Opacity only, so OBS composites it. */
+  #nature-background-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.8s ease; }
+  #nature-background-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5, 10, 17, calc(var(--bg-veil, 0.3) * 0.2)), rgba(5, 10, 17, calc(var(--bg-veil, 0.3) * 0.85))); }
+  html.nature-video-ready #nature-background-video { opacity: var(--bg-intensity, 1); }
   html.nature-background-fallback #nature-background-scrim {
     background: radial-gradient(ellipse at 50% 36%, rgba(177, 198, 204, 0.22), transparent 42%), linear-gradient(180deg, #536b77 0%, #263d4a 47%, #101923 100%);
   }
-  @media (prefers-reduced-motion: reduce) { #nature-background-video { display: none; } }
+  /* Reduced motion: nature becomes the painted fallback; a film shows its own
+     still frame as the video's poster (no src, nothing decodes). */
+  @media (prefers-reduced-motion: reduce) { html:not(.film-still) #nature-background-video { display: none; } #nature-background-video { transition: none; } }
 
   /*
     ARCHITECTURE.md section 147: animated worship scenes behind the verse card.
@@ -122,7 +127,7 @@
     by overlay.js as html[data-scene="<id>"].
   */
   #scene-backdrop { position: fixed; inset: 0; z-index: 0; display: none; overflow: hidden; pointer-events: none; background: #0a0e14; }
-  html[data-scene] #scene-backdrop { display: block; }
+  html[data-scene] #scene-backdrop { display: block; opacity: var(--bg-intensity, 1); }
   .scene { position: absolute; inset: 0; display: none; }
   /* A soft scrim on every scene (lighter than the nature plate, whose video is
      brighter): the verse card's own palette keeps full control of legibility. */
@@ -677,13 +682,13 @@
       radial-gradient(90% 60% at 50% 125%, rgba(46, 78, 128, 0.28), transparent 70%),
       linear-gradient(180deg, var(--ov-backdrop), var(--ov-backdrop-2));
   }
-  html.nature-background #verse.fullscreen { background: linear-gradient(180deg, rgba(3, 8, 14, 0.14), rgba(3, 8, 14, 0.4)); }
+  html.nature-background #verse.fullscreen { background: linear-gradient(180deg, rgba(3, 8, 14, calc(var(--bg-veil, 0.3) * 0.45)), rgba(3, 8, 14, calc(var(--bg-veil, 0.3) * 1.33))); }
   /* Scenes need a LIGHT veil only (the bright nature video gets a heavier
      one): the fullscreen verse gradient is opaque and would otherwise hide the
      scene completely. The veil keeps the brightest scene areas readable while
      the animation shows through; the palette's card keeps its computed
      contrast on top of that. */
-  html[data-scene] #verse.fullscreen { background: linear-gradient(180deg, rgba(3, 8, 14, 0.18), rgba(3, 8, 14, 0.42)); }
+  html[data-scene] #verse.fullscreen { background: linear-gradient(180deg, rgba(3, 8, 14, calc(var(--bg-veil, 0.3) * 0.6)), rgba(3, 8, 14, calc(var(--bg-veil, 0.3) * 1.4))); }
   /* An animated background is meant to be SEEN: the frosted-glass blur that
      every card style lays over what is behind it would smear the video or the
      scene into a muddy wash. So with a background on, no card blurs (the

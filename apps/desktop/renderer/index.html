@@ -988,8 +988,10 @@
               <p class="settings-hint" data-i18n="overlay.transitionHint">How a verse appears, changes and leaves. The preview replays it when you pick a design or a transition.</p>
               <div id="ov-transitions" class="segmented ov-cards" role="group" data-i18n-aria-label="overlay.transitionTitle"></div>
               <h3 class="ov-group-title" data-i18n="overlay.backgroundTitle">Animated background</h3>
-              <p class="settings-hint" data-i18n="overlay.backgroundHint">What plays behind the verse card. Scenes are pure CSS — no media downloads — and freeze into a still image for reduced motion.</p>
+              <p class="settings-hint" data-i18n="overlay.backgroundHint">What plays behind the verse card. Filmed backgrounds play from local files; everything freezes into a still image for reduced motion.</p>
               <div id="ov-backgrounds" class="segmented ov-cards" role="group" data-i18n-aria-label="overlay.backgroundTitle"></div>
+              <label class="ov-slider"><span data-i18n="overlay.backgroundIntensity">Background intensity</span><input id="ov-bg-intensity" type="range" min="0.2" max="1" step="0.05" /></label>
+              <label class="ov-slider"><span data-i18n="overlay.backgroundVeil">Veil over the background</span><input id="ov-bg-veil" type="range" min="0" max="0.8" step="0.05" /></label>
             </div>
             <div class="card glass">
               <h2 class="card-title" data-i18n="overlay.nameTitle">Church name</h2>

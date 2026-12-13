@@ -211,11 +211,15 @@
   // Section 147: the background comes from THREE places, most specific wins:
   // the design gallery's override, the operator's `overlay:style` choice, and
   // the legacy ?background=nature URL parameter (kept so existing OBS browser
-  // sources keep working). One resolver drives BOTH the nature video and the
-  // CSS scene layers below it. The list mirrors the contract's closed
-  // OVERLAY_BACKGROUNDS enum (duplicated here — no build step, same precedent
-  // as CARD_DESIGNS).
-  const BACKGROUNDS = ["none", "nature", "pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds"]
+  // sources keep working). One resolver drives the video layer (nature and the
+  // filmed "film-*" loops) and the CSS scene layers. The list mirrors the
+  // contract's closed OVERLAY_BACKGROUNDS enum (duplicated here — no build
+  // step, same precedent as CARD_DESIGNS).
+  const BACKGROUNDS = ["none", "nature", "pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds", "film-burning-bush", "film-light-rays", "film-misty-mountain", "film-starry-sky", "film-bokeh-lights", "film-dawn-mist", "film-calm-sea", "film-bread-wine", "film-pentecost-flames", "film-grapes", "film-shepherd", "film-wheat-harvest", "film-oil-lamp", "film-doves", "film-cross-sunset"]
+  const isVideoBackground = (id) => id === "nature" || id.indexOf("film-") === 0
+  // Every video is a LOCAL file beside the page: the id comes from the closed
+  // list above, so it can never point anywhere else.
+  const videoFile = (id) => (id === "nature" ? "backgrounds/nature-loop.mp4" : "backgrounds/" + id + ".mp4")
   let styleBackground = "none"
   let galleryBackground = null // any valid id while the design gallery previews one
   function effectiveBackground() {
@@ -225,50 +229,69 @@
     return "none"
   }
 
+  function unloadVideo() {
+    natureBackgroundVideo.pause()
+    natureBackgroundVideo.removeAttribute("src")
+    natureBackgroundVideo.removeAttribute("poster")
+    delete natureBackgroundVideo.dataset.localSource
+    natureBackgroundVideo.load()
+  }
+  function isLocal(url) {
+    return url.protocol === window.location.protocol && (url.protocol === "file:" || url.origin === window.location.origin)
+  }
+
   function syncBackgrounds() {
     const root = document.documentElement
     const bg = effectiveBackground()
+    const video = isVideoBackground(bg)
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     // Scenes: exactly one data-scene attribute, only ever a closed-list id.
-    if (bg !== "none" && bg !== "nature") root.setAttribute("data-scene", bg)
+    if (bg !== "none" && !video) root.setAttribute("data-scene", bg)
     else root.removeAttribute("data-scene")
-    root.classList.toggle("nature-background", bg === "nature")
-    root.classList.toggle("nature-background-fallback", bg === "nature" && reducedMotion)
-    root.classList.remove("nature-video-ready")
-    if (bg !== "nature" || reducedMotion) {
-      natureBackgroundVideo.pause()
-      natureBackgroundVideo.removeAttribute("src")
-      delete natureBackgroundVideo.dataset.localSource
-      natureBackgroundVideo.load()
+    // "nature-background" is the VIDEO layer's switch (it predates the films):
+    // it shows the backdrop, the lighter veil and the no-blur card rules.
+    root.classList.toggle("nature-background", video)
+    if (natureBackgroundVideo.dataset.localSource === bg && !reducedMotion) return
+    root.classList.remove("nature-video-ready", "film-still", "nature-background-fallback")
+    if (!video) { unloadVideo(); return }
+    if (reducedMotion) {
+      unloadVideo()
+      if (bg === "nature") { root.classList.add("nature-background-fallback"); return }
+      // A film freezes into its own still frame (a poster, no decoding at all).
+      const still = new URL("backgrounds/" + bg + ".jpg", document.baseURI)
+      if (!isLocal(still)) { root.classList.add("nature-background-fallback"); return }
+      natureBackgroundVideo.setAttribute("poster", still.href)
+      root.classList.add("film-still", "nature-video-ready")
       return
     }
-    if (natureBackgroundVideo.dataset.localSource === "loaded") return
-    const source = typeof window.__galleryNatureVideoSrc === "string"
+    const source = bg === "nature" && typeof window.__galleryNatureVideoSrc === "string"
       ? window.__galleryNatureVideoSrc
-      : "backgrounds/nature-loop.mp4"
+      : videoFile(bg)
     const url = new URL(source, document.baseURI)
-    const sameProtocol = url.protocol === window.location.protocol
-    if (!sameProtocol || (url.protocol !== "file:" && url.origin !== window.location.origin)) {
+    if (!isLocal(url)) {
+      unloadVideo()
       root.classList.add("nature-background-fallback")
       return
     }
-    natureBackgroundVideo.dataset.localSource = "loaded"
+    natureBackgroundVideo.removeAttribute("poster")
+    natureBackgroundVideo.dataset.localSource = bg
     natureBackgroundVideo.src = url.href
     natureBackgroundVideo.load()
-    const markReady = () => {
-      if (effectiveBackground() === "nature") {
-        root.classList.add("nature-video-ready")
-        root.classList.remove("nature-background-fallback")
-      }
-    }
-    natureBackgroundVideo.addEventListener("playing", markReady, { once: true })
+    // A late event from the PREVIOUS file must not mark the new one.
+    const current = () => natureBackgroundVideo.dataset.localSource === bg && effectiveBackground() === bg
+    natureBackgroundVideo.addEventListener("playing", () => {
+      if (!current()) return
+      root.classList.add("nature-video-ready")
+      root.classList.remove("nature-background-fallback")
+    }, { once: true })
     natureBackgroundVideo.addEventListener("error", () => {
+      if (!current()) return
       root.classList.remove("nature-video-ready")
       root.classList.add("nature-background-fallback")
     }, { once: true })
     const playback = natureBackgroundVideo.play()
     if (playback && typeof playback.catch === "function") {
-      playback.catch(() => root.classList.add("nature-background-fallback"))
+      playback.catch(() => { if (current()) root.classList.add("nature-background-fallback") })
     }
   }
   if (isGalleryPreview) {
@@ -636,6 +659,13 @@
     // Section 147: the operator's background choice (closed-list validated;
     // anything else keeps the plain palette gradient).
     styleBackground = BACKGROUNDS.includes(style.background) ? style.background : "none"
+    // Section 147.4: intensity (video/scene opacity) and veil (darkness over
+    // it), clamped again here; anything not a finite number keeps the CSS default.
+    const unit = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v) ? String(Math.min(hi, Math.max(lo, v))) : "")
+    const intensity = unit(style.backgroundIntensity, 0.2, 1)
+    const veil = unit(style.backgroundVeil, 0, 0.8)
+    if (intensity) setVar("--bg-intensity", intensity); else document.documentElement.style.removeProperty("--bg-intensity")
+    if (veil) setVar("--bg-veil", veil); else document.documentElement.style.removeProperty("--bg-veil")
     syncBackgrounds()
 
     setVar("--accent", c.accent)

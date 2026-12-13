@@ -1,4 +1,6 @@
 import {
+  BACKGROUND_INTENSITY,
+  BACKGROUND_VEIL,
   CUSTOM_PALETTE_ID,
   OVERLAY_BACKGROUNDS,
   OVERLAY_BRAND_FONTS,
@@ -39,6 +41,8 @@ export function defaultOverlayStyleSettings(): OverlayStyleSettings {
     card: "classic",
     transition: "cinematic",
     background: "none",
+    backgroundIntensity: BACKGROUND_INTENSITY.default,
+    backgroundVeil: BACKGROUND_VEIL.default,
     brand: {
       name: { visible: false, text: "", font: "sans", size: 28, weight: 600, plate: true, ...DEFAULT_NAME_PLACEMENT },
       logo: { visible: false, version: 0, ...DEFAULT_LOGO_PLACEMENT },
@@ -134,6 +138,9 @@ export function normalizeOverlayStyleSettings(input: unknown): OverlayStyleSetti
     card: oneOf<OverlayCardDesign>(r.card, OVERLAY_CARD_DESIGNS, d.card),
     transition: oneOf<OverlayTransition>(r.transition, OVERLAY_TRANSITIONS, d.transition),
     background: oneOf<OverlayBackground>(r.background, OVERLAY_BACKGROUNDS, d.background),
+    // Rounded to hundredths so a slider's float noise never churns revisions.
+    backgroundIntensity: Math.round(num(r.backgroundIntensity, BACKGROUND_INTENSITY.min, BACKGROUND_INTENSITY.max, d.backgroundIntensity) * 100) / 100,
+    backgroundVeil: Math.round(num(r.backgroundVeil, BACKGROUND_VEIL.min, BACKGROUND_VEIL.max, d.backgroundVeil) * 100) / 100,
     brand: { name: normalizeName(brand.name, d.brand.name), logo: normalizeLogo(brand.logo, d.brand.logo) },
   }
   if (paletteId === CUSTOM_PALETTE_ID) out.customColors = normalizeColors(r.customColors, DEFAULT_COLORS)
