@@ -208,6 +208,16 @@
     }, 2500);
   }
 
+  // Section 152: a verse read inside an announced range labels the whole
+  // span ("Psaume 23:1-6") while its text shows the verse itself, numbered.
+  function labelReference(payload) {
+    const r = payload && payload.readingRange;
+    if (r && Number.isInteger(r.start) && Number.isInteger(r.end) && r.end > r.start) {
+      return { reference: Object.assign({}, payload.reference, { verse: r.start }), verseEnd: r.end };
+    }
+    return { reference: payload.reference, verseEnd: payload.verseEnd };
+  }
+
   // verse:show carries reference as { book, chapter, verse } (packages/
   // contracts/verse.ts); it used to be stored and shown as-is, which printed
   // "[object Object]". Format it; plain strings (and notes saved by older
@@ -385,7 +395,7 @@
         if (msg.type === "verse:show" && msg.payload) {
           const verseLanguage = ["ls1910", "lsg", "segond", "darby"].includes(String(msg.payload.translation || "").toLowerCase()) ? "fr" : "en";
           currentVerse = {
-            reference: formatReference(msg.payload.reference, msg.payload.verseEnd),
+            reference: formatReference(labelReference(msg.payload).reference, labelReference(msg.payload).verseEnd),
             text: msg.payload.text || "",
             language: verseLanguage,
           };

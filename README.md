@@ -117,6 +117,10 @@ scripts/         Dev/dry-run/live-test entry points
 
 ## Documentation
 
+- [docs/guide-utilisateur.md](docs/guide-utilisateur.md) — guide de
+  l'utilisateur en français pour l'équipe technique de l'église :
+  installation, premier lancement, OBS, écran de salle, culte, secours hors
+  ligne, problèmes fréquents
 - [ARCHITECTURE.md](ARCHITECTURE.md) — authoritative design doc: module
   boundaries, security model, WebSocket protocol, and a numbered log of
   every architectural decision made in this project

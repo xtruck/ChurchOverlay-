@@ -38,15 +38,11 @@ export type OverlayBrandFont = (typeof OVERLAY_BRAND_FONTS)[number]
  * Section 147: what plays BEHIND the verse card. "none" is the plain palette
  * gradient (the classic look), "nature" is the local video loop that the
  * ?background=nature URL parameter already offered — now operator-selectable —
- * the five scenes are pure-CSS animations (no media download, transform and
- * opacity only, static under prefers-reduced-motion):
- * pentecost-fire (rising embers), winepress (slow pressed-grape flows),
- * glory-rays (light from above), living-water (baptismal ripples) and
- * heavenly-clouds (dawn drifting through), and the "film-*" ids are real
- * filmed loops (Pexels licence, credited in THIRD_PARTY_NOTICES.md) played
- * from local files beside nature-loop.mp4, never from the network.
+ * and the "film-*" ids are real filmed loops (Pexels licence, credited in
+ * THIRD_PARTY_NOTICES.md) played from local files beside nature-loop.mp4,
+ * never from the network. Section 147.5: the five drawn CSS scenes that used
+ * to sit between them were removed; a saved scene id now falls back to "none".
  */
-export const OVERLAY_SCENE_BACKGROUNDS = ["pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds"] as const
 export const OVERLAY_FILM_BACKGROUNDS = [
   "film-burning-bush",
   "film-light-rays",
@@ -64,9 +60,8 @@ export const OVERLAY_FILM_BACKGROUNDS = [
   "film-doves",
   "film-cross-sunset",
 ] as const
-export const OVERLAY_BACKGROUNDS = ["none", "nature", ...OVERLAY_SCENE_BACKGROUNDS, ...OVERLAY_FILM_BACKGROUNDS] as const
+export const OVERLAY_BACKGROUNDS = ["none", "nature", ...OVERLAY_FILM_BACKGROUNDS] as const
 export type OverlayBackground = (typeof OVERLAY_BACKGROUNDS)[number]
-export type OverlaySceneBackground = (typeof OVERLAY_SCENE_BACKGROUNDS)[number]
 export type OverlayFilmBackground = (typeof OVERLAY_FILM_BACKGROUNDS)[number]
 
 /**

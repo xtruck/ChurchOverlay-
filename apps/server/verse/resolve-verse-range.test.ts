@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import type { Verse, VerseReference, VerseSource } from "../../../packages/contracts"
 import { VerseCache } from "./verse-cache"
 import { CircuitBreaker } from "./circuit-breaker"
-import { resolveVerseRange } from "./resolve-verse-range"
+import { numberedVerseText, resolveVerseRange, withReadingRange } from "./resolve-verse-range"
 
 /** Named per AGENTS.md section 45 — a test double, not a real provider. */
 
@@ -34,7 +34,7 @@ class ChapterStubSource implements VerseSource {
   }
 }
 
-test("resolveVerseRange: joins the range into one Verse with bracketed verse numbers and verseEnd", async () => {
+test("resolveVerseRange: shows the range's FIRST verse alone, numbered, labelled with the whole span (section 152)", async () => {
   const cache = new VerseCache()
   const source = new ChapterStubSource({ "john:3": versesForChapter("john", 3, 21) })
 
@@ -46,13 +46,14 @@ test("resolveVerseRange: joins the range into one Verse with bracketed verse num
   )
   assert.ok(result)
   assert.deepEqual(result.reference, { book: "john", chapter: 3, verse: 16 })
-  assert.equal(result.verseEnd, 18)
-  assert.equal(result.text, "[16] text of john 3:16 [17] text of john 3:17 [18] text of john 3:18")
+  assert.deepEqual(result.readingRange, { start: 16, end: 18 })
+  assert.equal(result.verseEnd, undefined)
+  assert.equal(result.text, "[16] text of john 3:16")
   assert.equal(result.translation, "kjv")
   assert.equal(result.source, "bible-api.com")
 })
 
-test("resolveVerseRange: the whole range resolves from ONE chapter read (warming pays)", async () => {
+test("resolveVerseRange: one chapter read warms the cache for the verses read next", async () => {
   const source = new ChapterStubSource({ "psalm:23": versesForChapter("psalm", 23, 6) })
   const cache = new VerseCache()
 
@@ -63,25 +64,28 @@ test("resolveVerseRange: the whole range resolves from ONE chapter read (warming
     new CircuitBreaker()
   )
   assert.ok(result)
-  assert.equal(result.verseEnd, 6)
+  assert.equal(result.text, "[1] text of psalm 23:1")
+  assert.deepEqual(result.readingRange, { start: 1, end: 6 })
   assert.equal(source.chapterCallCount, 1)
-  assert.equal((result.text.match(/\[\d+\]/g) ?? []).length, 6)
+  assert.ok(cache.getVerse({ book: "psalm", chapter: 23, verse: 2 }, "kjv"))
 })
 
-test("resolveVerseRange: a verse confirmed absent inside the range is skipped and logged, the rest still shows", async () => {
-  // John 3 with verse 17 missing from the source (a versification gap).
-  const chapters = versesForChapter("john", 3, 21).filter((v) => v.reference.verse !== 17)
-  const source = new ChapterStubSource({ "john:3": chapters })
-
+test("resolveVerseRange: reports the start verse's lookup and logs a start that fails", async () => {
+  const lookups: unknown[] = []
+  const warnings: unknown[] = []
+  const logger = { info() {}, warn: (e: unknown) => warnings.push(e), error() {}, debug() {} }
   const result = await resolveVerseRange(
     { book: "john", chapter: 3, startVerse: 16, endVerse: 18 },
-    source,
+    new ChapterStubSource({ "john:3": null }),
     new VerseCache(),
-    new CircuitBreaker()
+    new CircuitBreaker(),
+    "kjv",
+    logger as never,
+    (reference, failure) => lookups.push({ reference, failure })
   )
-  assert.ok(result)
-  assert.equal(result.verseEnd, 18)
-  assert.equal(result.text, "[16] text of john 3:16 [18] text of john 3:18")
+  assert.equal(result, null)
+  assert.equal(lookups.length, 1)
+  assert.equal(warnings.length, 1)
 })
 
 test("resolveVerseRange: a start verse that fails to resolve shows nothing (null)", async () => {
@@ -108,43 +112,26 @@ test("resolveVerseRange: a thrown chapter read is a breaker failure, never a dis
   assert.equal(breaker.canProceed(), false)
 })
 
-test("resolveVerseRange: a partial source failure keeps the resolved prefix", async () => {
-  // A chapter-capable source that serves verses 1-5 of a 20-verse chapter.
-  const source = new ChapterStubSource({ "psalm:23": versesForChapter("psalm", 23, 5) })
-  const result = await resolveVerseRange(
-    { book: "psalm", chapter: 23, startVerse: 1, endVerse: 6 },
-    source,
-    new VerseCache(),
-    new CircuitBreaker()
-  )
-  assert.ok(result)
-  assert.equal(result.verseEnd, 6)
-  assert.equal((result.text.match(/\[\d+\]/g) ?? []).length, 5)
-})
-
-test("resolveVerseRange: bilingual secondaries join when every verse carries them, and never half-join", async () => {
+test("resolveVerseRange: a bilingual secondary is numbered too", async () => {
   const complete = new ChapterStubSource({ "john:3": versesForChapter("john", 3, 21, true) })
-  const completeResult = await resolveVerseRange(
+  const result = await resolveVerseRange(
     { book: "john", chapter: 3, startVerse: 16, endVerse: 17 },
     complete,
     new VerseCache(),
     new CircuitBreaker()
   )
-  assert.ok(completeResult?.secondary)
-  assert.equal(completeResult.secondary.text, "[16] texte de 16 [17] texte de 17")
-  assert.equal(completeResult.secondary.translation, "ls1910")
+  assert.ok(result?.secondary)
+  assert.equal(result.secondary.text, "[16] texte de 16")
+  assert.equal(result.secondary.translation, "ls1910")
+})
 
-  // Verse 17 without a secondary -> the whole secondary is dropped, never half-shown.
-  const withoutSecondary = versesForChapter("john", 3, 21, true).map((v) =>
-    v.reference.verse === 17 ? makeVerse(v.reference, v.text) : v
-  )
-  const partial = new ChapterStubSource({ "john:3": withoutSecondary })
-  const partialResult = await resolveVerseRange(
-    { book: "john", chapter: 3, startVerse: 16, endVerse: 17 },
-    partial,
-    new VerseCache(),
-    new CircuitBreaker()
-  )
-  assert.ok(partialResult)
-  assert.equal(partialResult.secondary, undefined)
+test("withReadingRange: numbers a verse of the span once, and leaves anything else untouched", () => {
+  const verse = makeVerse({ book: "psalm", chapter: 23, verse: 2 }, "  He maketh me to lie down ")
+  const decorated = withReadingRange(verse, 1, 6)
+  assert.equal(decorated.text, "[2] He maketh me to lie down")
+  assert.deepEqual(decorated.readingRange, { start: 1, end: 6 })
+  assert.equal(withReadingRange(decorated, 1, 6).text, "[2] He maketh me to lie down")
+  assert.equal(withReadingRange(verse, 3, 6), verse)
+  assert.equal(withReadingRange(verse, 2, 2), verse)
+  assert.equal(numberedVerseText(4, "[4] already"), "[4] already")
 })

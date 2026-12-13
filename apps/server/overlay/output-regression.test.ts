@@ -341,6 +341,72 @@ test("overlay.js regression: supports ?bg=black, highlights excerpt safely via C
   assert.equal(sockets[0]?.sent.length, 0, "overlay stays read-only after verse:show")
 })
 
+test("overlay.js regression (section 152): a verse read inside an announced range shows the span and its own number", async () => {
+  const motionSource = await readFile(join(REPO_ROOT, "apps", "overlay", "public", "verse-motion.js"), "utf8")
+  const source = await readFile(join(REPO_ROOT, "apps", "overlay", "public", "overlay.js"), "utf8")
+  const { windowObj, document, elements, sockets } = createBrowserSandbox(
+    "?wsPort=8787&bg=black",
+    "#token=viewer-secret",
+    [
+      "stage", "verse-card", "verse-reference", "verse-text", "verse-secondary",
+      "verse-meta", "verse-card-accent", "media-stage", "media-img", "media-video",
+      "media-audio", "poster-layer", "poster-img", "definition-card", "definition-term",
+      "definition-text", "announcement-card", "announcement-title", "announcement-body",
+      "canvas-card", "canvas-body", "brand-logo", "brand-name", "brand-group",
+    ]
+  )
+
+  const context = vm.createContext({
+    window: windowObj,
+    self: windowObj,
+    document,
+    navigator: { language: "en-US" },
+    WebSocket: windowObj.WebSocket,
+    URLSearchParams,
+    localStorage: windowObj.localStorage,
+    setTimeout: windowObj.setTimeout,
+    clearTimeout: windowObj.clearTimeout,
+    setInterval: windowObj.setInterval,
+    clearInterval: windowObj.clearInterval,
+    requestAnimationFrame: windowObj.requestAnimationFrame,
+    cancelAnimationFrame: windowObj.cancelAnimationFrame,
+    getComputedStyle: windowObj.getComputedStyle,
+    console: windowObj.console,
+    Math,
+    Date,
+    performance: { now: () => Date.now() },
+    JSON,
+    Number,
+    String,
+    Array,
+    Object,
+    Set,
+    Map,
+    RegExp,
+    parseFloat,
+    parseInt,
+    isFinite,
+  })
+
+  vm.runInContext(motionSource, context)
+  vm.runInContext(source, context)
+
+  sockets[0]?.emitMessage({
+    id: "01OW",
+    type: "verse:show",
+    timestamp: Date.now(),
+    payload: {
+      reference: { book: "psalm", chapter: 23, verse: 2 },
+      readingRange: { start: 1, end: 6 },
+      text: "[2] Il me fait reposer dans de verts pâturages.",
+      translation: "ls1910",
+      source: "offline-bundled",
+    },
+  })
+  assert.match(elements.get("verse-reference")!.textContent, /23:1-6/)
+  assert.match(elements.get("verse-text")!.textContent.replace(/\s+/g, " "), /\[2\] Il me fait reposer/)
+})
+
 test("live.js regression: renders stability-gated captions and verse hero while staying strictly read-only", async () => {
   const source = await readFile(join(REPO_ROOT, "apps", "live", "public", "live.js"), "utf8")
   const { windowObj, document, elements, sockets } = createBrowserSandbox(
