@@ -27,6 +27,7 @@ import { ExternalControlServer, DEFAULT_CONTROL_HTTP_PORT, DEFAULT_OSC_PORT } fr
 import { exportSanitizedLogs } from "../../../packages/shared/log-export"
 import { renderQrSvg } from "../../../packages/shared/qr-svg"
 import { ALLOWED_RELEASE_URL_PREFIX, checkForUpdates } from "./update-checker"
+import { defaultDisplayModeForUiLanguage, defaultUiLanguageForLocale } from "./locale-defaults"
 import { createLazyBibleWordSearch } from "../../server/verse/bible-word-search"
 import { OfflineFallbackVerseSource } from "../../server/verse/offline-fallback-verse-source"
 import { GroqProvider } from "../../server/asr/groq-provider"
@@ -1218,12 +1219,16 @@ ipcMain.handle("get-startup-status", async () => {
   // display-mode toggle's initial value) always reflects whatever was
   // last actually saved — including on a fresh launch, before
   // startServices() has necessarily run at all.
-  let uiLanguage: UiLanguage = "en"
+  // No saved settings yet (a genuine first run): follow the system language,
+  // so a French Windows opens the setup screen in French with French verses.
+  let uiLanguage: UiLanguage = defaultUiLanguageForLocale(app.getLocale())
+  let hasSavedConfig = false
   let organizationName: string | undefined
   let accentColor: string | undefined
   try {
     const existing = await getConfigStore().load()
     if (existing) {
+      hasSavedConfig = true
       uiLanguage = existing.uiLanguage
       organizationName = existing.organizationName
       accentColor = existing.accentColor
@@ -1288,6 +1293,8 @@ ipcMain.handle("get-startup-status", async () => {
   return {
     ready: false,
     uiLanguage,
+    // Only a suggestion for the setup screen's verse-language choice.
+    ...(hasSavedConfig ? {} : { suggestedDisplayMode: defaultDisplayModeForUiLanguage(uiLanguage) }),
     ndi: { state: "disabled" as const },
     organizationName,
     accentColor,
