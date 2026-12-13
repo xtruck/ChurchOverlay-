@@ -95,6 +95,16 @@
     return `${sign}${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
 
+  // Section 152: a verse read inside an announced range labels the whole
+  // span ("Psaume 23:1-6") while its text shows the verse itself, numbered.
+  function labelReference(payload) {
+    const r = payload && payload.readingRange;
+    if (r && Number.isInteger(r.start) && Number.isInteger(r.end) && r.end > r.start) {
+      return { reference: Object.assign({}, payload.reference, { verse: r.start }), verseEnd: r.end };
+    }
+    return { reference: payload.reference, verseEnd: payload.verseEnd };
+  }
+
   // verse:show carries reference as { book, chapter, verse } (packages/
   // contracts/verse.ts). Setting the object as textContent printed
   // "[object Object]"; format it. A plain string is still accepted.
@@ -180,7 +190,8 @@
     if (msg.type === "verse:show" && msg.payload) {
       if (verseCard) verseCard.className = "stage-verse-card";
       if (referenceEl) {
-        referenceEl.textContent = formatReference(msg.payload.reference, msg.payload.verseEnd);
+        const label = labelReference(msg.payload);
+        referenceEl.textContent = formatReference(label.reference, label.verseEnd);
         referenceEl.lang = msg.payload.translation && ["ls1910", "lsg", "segond", "darby"].includes(String(msg.payload.translation).toLowerCase()) ? "fr" : "en";
       }
       if (verseTextEl) verseTextEl.textContent = msg.payload.text || "";

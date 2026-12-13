@@ -165,7 +165,7 @@ class GatedSource implements VerseSource {
   }
 }
 
-test("resolveTranscriptVerses: a detected spoken range resolves into ONE joined verse with verseEnd", async () => {
+test("resolveTranscriptVerses: a detected spoken range resolves into its first verse, labelled with the span (section 152)", async () => {
   const source = new ChapterStubSource({
     "john:3": Array.from({ length: 21 }, (_, i) =>
       makeVerse({ book: "john", chapter: 3, verse: i + 1 }, `text ${i + 1}`)
@@ -186,8 +186,8 @@ test("resolveTranscriptVerses: a detected spoken range resolves into ONE joined 
   )
   assert.equal(result.length, 1)
   assert.deepEqual(result[0]!.reference, { book: "john", chapter: 3, verse: 16 })
-  assert.equal(result[0]!.verseEnd, 18)
-  assert.equal(result[0]!.text, "[16] text 16 [17] text 17 [18] text 18")
+  assert.deepEqual(result[0]!.readingRange, { start: 16, end: 18 })
+  assert.equal(result[0]!.text, "[16] text 16")
   assert.equal(source.chapterCalls, 1)
 })
 
@@ -214,8 +214,8 @@ test("resolveTranscriptVerses: a range's verses never also show as leftover sing
   )
   assert.equal(result.length, 2)
   assert.deepEqual(result[0]!.reference, { book: "romans", chapter: 8, verse: 28 })
-  assert.equal(result[1]!.verseEnd, 18)
-  assert.equal((result[1]!.text.match(/\[\d+\]/g) ?? []).length, 3)
+  assert.deepEqual(result[1]!.readingRange, { start: 16, end: 18 })
+  assert.equal(result[1]!.text, "[16] text 16")
 })
 
 test("resolveTranscriptVerses: references in different chapters resolve CONCURRENTLY (order preserved)", async () => {

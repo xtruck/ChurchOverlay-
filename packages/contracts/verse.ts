@@ -32,8 +32,23 @@ export type Verse = {
    * a shown range continues at end+1) and session recording keep their
    * existing single-reference semantics. Additive and optional — every
    * existing producer and consumer is unaffected.
+   *
+   * Section 152: the server no longer produces joined ranges (a range is now
+   * read verse by verse, see `readingRange`); every surface still renders a
+   * payload that carries verseEnd, so older recordings and clients keep working.
    */
   verseEnd?: number
+  /**
+   * Owner request (ARCHITECTURE.md section 152): present when this verse is
+   * ONE verse of an announced range being read verse by verse ("Psaume 23,
+   * versets 1 à 6"). `reference` and `text` are that single verse (text
+   * opens with its bracketed number, "[2] ..."), while every surface's
+   * reference line reads the whole span "Book C:start-end", so the
+   * congregation sees both the reading and where the preacher is in it.
+   * Navigation and recording keep the single-verse semantics of
+   * `reference`. Additive and optional.
+   */
+  readingRange?: { start: number; end: number }
   /**
    * Phase 2 (ARCHITECTURE.md section 63.3): present only in bilingual
    * display mode. Additive and backward-compatible — every existing
