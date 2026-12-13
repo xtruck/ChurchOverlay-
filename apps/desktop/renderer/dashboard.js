@@ -1097,6 +1097,7 @@
     if (noiseModeSelectEl && payload.noiseMode && noiseModeSelectEl.value !== payload.noiseMode) {
       noiseModeSelectEl.value = payload.noiseMode
     }
+    if (payload.mediaAudio) renderMediaAudioRouting(payload.mediaAudio)
     renderMicDiagnostics(payload)
   }
   // What the gate and the guards are doing, so a deaf app is visibly different from a quiet room.
@@ -1122,6 +1123,257 @@
     warnEl.textContent = warnings.map((code) => t("micHealth.warn." + code)).join(" ")
     diagEl.dataset.warn = warnings.length > 0 ? "true" : "false"
   }
+  // ============================================================
+  // Section 160: media sound to the mixing desk, desk feed in.
+  // Server-side switches (who plays media sound, hold transcription during
+  // media) travel as media:audio-routing and come back in mic:health. Device
+  // choices are kept on this PC only (localStorage): a device id means
+  // nothing on another machine.
+  // ============================================================
+  const mediaAudio = globalThis.ChurchOverlayMediaAudio
+  let audioSettings = mediaAudio.parseLocalSettings(readLocalAudioSettings())
+  let mediaAudioRouting = { byApp: false, holdAsrDuringMedia: false }
+
+  function readLocalAudioSettings() {
+    try {
+      return localStorage.getItem(mediaAudio.STORAGE_KEY)
+    } catch (_err) {
+      return null
+    }
+  }
+
+  function saveLocalAudioSettings(patch) {
+    audioSettings = Object.assign({}, audioSettings, patch)
+    try {
+      localStorage.setItem(mediaAudio.STORAGE_KEY, JSON.stringify(audioSettings))
+    } catch (_err) {
+      // Private storage unavailable: the choice still holds until the app closes.
+    }
+  }
+
+  async function listAudioDevices() {
+    try {
+      return await navigator.mediaDevices.enumerateDevices()
+    } catch (_err) {
+      return []
+    }
+  }
+
+  /** The saved choices, with device ids re-found by label after a USB replug. */
+  async function resolvedAudioSettings() {
+    const devices = await listAudioDevices()
+    return Object.assign({}, audioSettings, {
+      inputDeviceId: mediaAudio.pickDeviceId(devices, "audioinput", audioSettings.inputDeviceId, audioSettings.inputDeviceLabel),
+    })
+  }
+
+  // The dashboard's own media player: makes sound only when the server marked
+  // the cue audioByApp, on the output the operator picked (setSinkId).
+  const mediaSound = (function () {
+    const el = document.createElement("audio")
+    el.preload = "auto"
+    el.hidden = true
+    document.body.appendChild(el)
+    let currentCueId = null
+    let appliedSinkId = null
+
+    async function routeOutput() {
+      if (typeof el.setSinkId !== "function") return
+      const devices = await listAudioDevices()
+      const sinkId = mediaAudio.pickDeviceId(devices, "audiooutput", audioSettings.outputDeviceId, audioSettings.outputDeviceLabel)
+      if (sinkId === appliedSinkId) return
+      try {
+        await el.setSinkId(sinkId)
+        appliedSinkId = sinkId
+      } catch (err) {
+        log(t("mediaAudio.outputFailed", { error: err && err.message ? err.message : String(err) }), "error")
+      }
+    }
+
+    function apply(payload) {
+      const plan = mediaAudio.playerPlan(payload, Date.now())
+      if (plan.action === "stop" || !mediaOrigin) {
+        el.pause()
+        if (currentCueId !== null) el.removeAttribute("src")
+        currentCueId = null
+        return
+      }
+      if (currentCueId !== plan.cueId) {
+        currentCueId = plan.cueId
+        el.src = mediaOrigin + plan.url
+      }
+      routeOutput().then(() => {
+        const seek = () => {
+          if (Math.abs(el.currentTime - plan.positionSeconds) > 0.4) el.currentTime = plan.positionSeconds
+        }
+        if (el.readyState < 1) el.addEventListener("loadedmetadata", seek, { once: true })
+        else seek()
+        if (plan.action === "play") {
+          el.play().catch((err) => log(t("mediaAudio.playBlocked", { error: err && err.name ? err.name : String(err) }), "error"))
+        } else {
+          el.pause()
+        }
+      })
+    }
+
+    return { apply, routeOutput, element: el }
+  })()
+
+  function renderMediaAudioRouting(routing) {
+    mediaAudioRouting = { byApp: routing.byApp === true, holdAsrDuringMedia: routing.holdAsrDuringMedia === true }
+    const byAppEl = document.getElementById("media-audio-by-app")
+    const holdEl = document.getElementById("media-audio-hold-asr")
+    const heldEl = document.getElementById("media-audio-held")
+    if (byAppEl) byAppEl.checked = mediaAudioRouting.byApp
+    if (holdEl) holdEl.checked = mediaAudioRouting.holdAsrDuringMedia
+    if (heldEl) heldEl.hidden = routing.asrHeld !== true
+    const outputRow = document.getElementById("media-audio-output-row")
+    if (outputRow) outputRow.hidden = !mediaAudioRouting.byApp
+  }
+
+  function sendMediaAudioRouting(patch) {
+    const payload = Object.assign({}, mediaAudioRouting, patch)
+    sendJson({ id: crypto.randomUUID(), type: "media:audio-routing", timestamp: Date.now(), payload })
+    log(t("log.mediaAudioRouting"), "sent", { toast: false })
+  }
+
+  async function fillAudioDeviceSelects() {
+    const devices = await listAudioDevices()
+    const fill = (selectId, kind, wantedId, wantedLabel) => {
+      const select = document.getElementById(selectId)
+      if (!select) return
+      const chosen = mediaAudio.pickDeviceId(devices, kind, wantedId, wantedLabel)
+      select.textContent = ""
+      const fallback = document.createElement("option")
+      fallback.value = ""
+      fallback.textContent = t("mediaAudio.systemDefault")
+      select.appendChild(fallback)
+      devices
+        .filter((d) => d.kind === kind && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications")
+        .forEach((d, index) => {
+          const option = document.createElement("option")
+          option.value = d.deviceId
+          option.textContent = d.label || t("mediaAudio.unnamedDevice", { n: index + 1 })
+          select.appendChild(option)
+        })
+      select.value = chosen
+    }
+    fill("media-audio-input", "audioinput", audioSettings.inputDeviceId, audioSettings.inputDeviceLabel)
+    fill("media-audio-output", "audiooutput", audioSettings.outputDeviceId, audioSettings.outputDeviceLabel)
+  }
+
+  function selectedLabel(select) {
+    const option = select.options[select.selectedIndex]
+    return option && option.value ? option.textContent : ""
+  }
+
+  function noteRestartNeeded() {
+    if (micWanted) log(t("mediaAudio.restartMic"), "received")
+  }
+
+  // Feedback (larsen) self-test: a short tone on the media output, listened
+  // for on the transcription input. Heard back means the desk returns the
+  // PC's own channel to the PC (the AUX sent to the PC needs that channel at zero).
+  async function runLoopbackTest() {
+    const resultEl = document.getElementById("media-audio-test-result")
+    const button = document.getElementById("media-audio-test")
+    if (!resultEl || !button) return
+    button.disabled = true
+    resultEl.textContent = t("mediaAudio.testRunning")
+    let stream = null
+    let context = null
+    try {
+      const settings = await resolvedAudioSettings()
+      // Echo cancelling would hide the very loop we look for: always off for the test.
+      stream = await navigator.mediaDevices.getUserMedia(mediaAudio.buildCaptureConstraints(Object.assign({}, settings, { lineInput: true })))
+      context = new AudioContext()
+      const devices = await listAudioDevices()
+      const sinkId = mediaAudio.pickDeviceId(devices, "audiooutput", audioSettings.outputDeviceId, audioSettings.outputDeviceLabel)
+      if (sinkId && typeof context.setSinkId === "function") await context.setSinkId(sinkId)
+      const analyser = context.createAnalyser()
+      analyser.fftSize = 2048
+      context.createMediaStreamSource(stream).connect(analyser)
+      const buffer = new Float32Array(analyser.fftSize)
+      const measure = async (ms) => {
+        let peak = -Infinity
+        const end = Date.now() + ms
+        while (Date.now() < end) {
+          analyser.getFloatTimeDomainData(buffer)
+          let sum = 0
+          for (let i = 0; i < buffer.length; i++) sum += buffer[i] * buffer[i]
+          const db = 20 * Math.log10(Math.sqrt(sum / buffer.length) || 1e-9)
+          if (db > peak) peak = db
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        return peak
+      }
+      const baseline = await measure(800)
+      const tone = context.createOscillator()
+      const gain = context.createGain()
+      tone.frequency.value = 1000
+      gain.gain.value = 0.25 // about -12 dBFS: clearly audible on the desk, not loud in the room
+      tone.connect(gain).connect(context.destination)
+      tone.start()
+      const during = await measure(1000)
+      tone.stop()
+      const verdict = mediaAudio.judgeLoopback(baseline, during)
+      resultEl.textContent = t("mediaAudio.test." + verdict)
+      resultEl.dataset.verdict = verdict
+      log(t("mediaAudio.test." + verdict), verdict === "clean" ? "received" : "error", { toast: false })
+    } catch (err) {
+      resultEl.textContent = t("mediaAudio.testFailed", { error: err && err.message ? err.message : String(err) })
+      resultEl.dataset.verdict = "failed"
+    } finally {
+      if (stream) stream.getTracks().forEach((track) => track.stop())
+      if (context) context.close().catch(() => {})
+      button.disabled = false
+    }
+  }
+
+  ;(function wireMediaAudioSettings() {
+    const inputEl = document.getElementById("media-audio-input")
+    const lineEl = document.getElementById("media-audio-line")
+    const channelEl = document.getElementById("media-audio-channel")
+    const outputEl = document.getElementById("media-audio-output")
+    const byAppEl = document.getElementById("media-audio-by-app")
+    const holdEl = document.getElementById("media-audio-hold-asr")
+    const testEl = document.getElementById("media-audio-test")
+    const detailsEl = document.getElementById("media-audio-settings")
+    if (!inputEl || !outputEl) return
+    if (lineEl) lineEl.checked = audioSettings.lineInput
+    if (channelEl) channelEl.value = audioSettings.inputChannel
+    fillAudioDeviceSelects()
+    // Labels only appear once the microphone permission was granted: refresh when opened.
+    if (detailsEl) detailsEl.addEventListener("toggle", () => detailsEl.open && fillAudioDeviceSelects())
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+      navigator.mediaDevices.addEventListener("devicechange", () => fillAudioDeviceSelects())
+    }
+    inputEl.addEventListener("change", () => {
+      saveLocalAudioSettings({ inputDeviceId: inputEl.value, inputDeviceLabel: selectedLabel(inputEl) })
+      noteRestartNeeded()
+    })
+    if (lineEl) {
+      lineEl.addEventListener("change", () => {
+        saveLocalAudioSettings({ lineInput: lineEl.checked })
+        noteRestartNeeded()
+      })
+    }
+    if (channelEl) {
+      channelEl.addEventListener("change", () => {
+        if (!mediaAudio.isChannelMode(channelEl.value)) return
+        saveLocalAudioSettings({ inputChannel: channelEl.value })
+        noteRestartNeeded()
+      })
+    }
+    outputEl.addEventListener("change", () => {
+      saveLocalAudioSettings({ outputDeviceId: outputEl.value, outputDeviceLabel: selectedLabel(outputEl) })
+      mediaSound.routeOutput()
+    })
+    if (byAppEl) byAppEl.addEventListener("change", () => sendMediaAudioRouting({ byApp: byAppEl.checked }))
+    if (holdEl) holdEl.addEventListener("change", () => sendMediaAudioRouting({ holdAsrDuringMedia: holdEl.checked }))
+    if (testEl) testEl.addEventListener("click", () => runLoopbackTest())
+  })()
+
   const noiseModeSelectInitEl = document.getElementById("noise-mode-select")
   if (noiseModeSelectInitEl) {
     noiseModeSelectInitEl.addEventListener("change", () => {
@@ -3483,9 +3735,10 @@
     let stream
     try {
       // ARCHITECTURE.md section 8.3's recommended baseline.
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      })
+      // Section 160: the chosen input device, and line mode for a desk feed
+      // (browser echo cancelling / noise suppression / auto gain off). With
+      // nothing chosen this is exactly section 8.3's baseline, as before.
+      stream = await navigator.mediaDevices.getUserMedia(mediaAudio.buildCaptureConstraints(await resolvedAudioSettings()))
     } catch (err) {
       return { ok: false, error: err }
     }
@@ -3505,7 +3758,11 @@
       context = new AudioContext({ sampleRate: CANONICAL_SAMPLE_RATE })
       await context.audioWorklet.addModule("./pcm-worklet-processor.js")
       source = context.createMediaStreamSource(stream)
-      workletNode = new AudioWorkletNode(context, "pcm-capture-processor")
+      workletNode = new AudioWorkletNode(context, "pcm-capture-processor", {
+        channelCount: 2,
+        channelCountMode: "explicit",
+        processorOptions: { channel: audioSettings.inputChannel },
+      })
     } catch (err) {
       // Any failure after getUserMedia used to leave the microphone open and
       // the start button dead; release everything and let the caller decide.
@@ -3933,12 +4190,14 @@
       } else if (message.type === "mic:health") {
         renderMicHealth(message.payload)
       } else if (message.type === "media:show") {
+        mediaSound.apply(message.payload)
         activeCueId = message.payload.cue.id
         updateMediaGridState()
         updateNowPlayingBar(message.payload.cue, message.payload.playback)
         onScreen.media = message.payload.cue.title
         renderTally()
       } else if (message.type === "media:clear") {
+        mediaSound.apply(null)
         activeCueId = null
         updateMediaGridState()
         updateNowPlayingBar(null, null)
