@@ -6916,7 +6916,7 @@ Owner explicitly approved both the in-scope production hardening items (151.1–
 - **151.8 On-Demand Release Update Checker** (`apps/desktop/main/update-checker.ts`): operator-triggered GitHub Releases SemVer check with URL prefix allowlist (`https://github.com/xtruck/ChurchOverlay-/releases/`).
 - **151.9 Automated Overlay & Live Output Regression Suite** (`apps/server/overlay/output-regression.test.ts`): deterministic VM-backed DOM execution tests for `overlay.js`, `verse-motion.js`, and `live.js`.
 
-## 154. Windows 11 Title Bar and Mica (owner request, 2026-12-13)
+## 162. Windows 11 Title Bar and Mica (owner request, 2026-12-13)
 
 The owner finds the default Electron window dated ("on voit un fichier, affichage") and wants a Windows look. The menu bar was already removed (section 140); what was left was the white system title bar above the dark console.
 
