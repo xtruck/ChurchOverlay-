@@ -42,7 +42,10 @@ export type OverlayBrandFont = (typeof OVERLAY_BRAND_FONTS)[number]
  * opacity only, static under prefers-reduced-motion):
  * pentecost-fire (rising embers), winepress (slow pressed-grape flows),
  * glory-rays (light from above), living-water (baptismal ripples) and
- * heavenly-clouds (dawn drifting through).
+ * heavenly-clouds (dawn drifting through). The seven calm scenes added on
+ * 2026-12-13 are quieter by design (slow loops, low contrast): burning-bush,
+ * approaching-light, misty-mountain, starry-sky, floating-light, dawn-horizon
+ * and still-waters.
  */
 export const OVERLAY_BACKGROUNDS = [
   "none",
@@ -52,10 +55,17 @@ export const OVERLAY_BACKGROUNDS = [
   "glory-rays",
   "living-water",
   "heavenly-clouds",
+  "burning-bush",
+  "approaching-light",
+  "misty-mountain",
+  "starry-sky",
+  "floating-light",
+  "dawn-horizon",
+  "still-waters",
 ] as const
 export type OverlayBackground = (typeof OVERLAY_BACKGROUNDS)[number]
 /** The scene ids only (nature is video, none is plain): CSS and i18n parity guards key off this. */
-export const OVERLAY_SCENE_BACKGROUNDS = OVERLAY_BACKGROUNDS.filter((b) => b !== "none" && b !== "nature") as ["pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds"]
+export const OVERLAY_SCENE_BACKGROUNDS = OVERLAY_BACKGROUNDS.filter((b) => b !== "none" && b !== "nature") as ["pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds", "burning-bush", "approaching-light", "misty-mountain", "starry-sky", "floating-light", "dawn-horizon", "still-waters"]
 
 export const OVERLAY_PALETTE_GROUPS = ["classic", "light", "liturgical", "bold", "high-contrast", "clear-text"] as const
 export type OverlayPaletteGroup = (typeof OVERLAY_PALETTE_GROUPS)[number]

@@ -215,7 +215,7 @@
   // CSS scene layers below it. The list mirrors the contract's closed
   // OVERLAY_BACKGROUNDS enum (duplicated here — no build step, same precedent
   // as CARD_DESIGNS).
-  const BACKGROUNDS = ["none", "nature", "pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds"]
+  const BACKGROUNDS = ["none", "nature", "pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds", "burning-bush", "approaching-light", "misty-mountain", "starry-sky", "floating-light", "dawn-horizon", "still-waters"]
   let styleBackground = "none"
   let galleryBackground = null // any valid id while the design gallery previews one
   function effectiveBackground() {

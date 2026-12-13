@@ -69,7 +69,14 @@ const SHIM = String.raw`
     "winepress": "transparent",
     "glory-rays": "transparent",
     "living-water": "transparent",
-    "heavenly-clouds": "transparent"
+    "heavenly-clouds": "transparent",
+    "burning-bush": "transparent",
+    "approaching-light": "transparent",
+    "misty-mountain": "transparent",
+    "starry-sky": "transparent",
+    "floating-light": "transparent",
+    "dawn-horizon": "transparent",
+    "still-waters": "transparent"
   }
   function send(type, payload) {
     var data = JSON.stringify({ type: type, payload: payload })
@@ -192,7 +199,7 @@ const gallery = `<!DOCTYPE html>
   <label>Palette <select id="palette"></select></label>
   <label>Layout <select id="layout"><option value="lower-third">Lower third</option><option value="fullscreen">Fullscreen</option></select></label>
   <label>Transition <select id="transition"></select></label>
-  <label>Background <select id="scene"><option value="stage">Stage (dark)</option><option value="bright">Bright</option><option value="none">Transparent</option><option value="nature">Nature loop (local)</option><option value="pentecost-fire">Pentecost flames</option><option value="winepress">Winepress</option><option value="glory-rays">Glory rays</option><option value="living-water">Living water</option><option value="heavenly-clouds">Heavenly clouds</option></select></label>
+  <label>Background <select id="scene"><option value="stage">Stage (dark)</option><option value="bright">Bright</option><option value="none">Transparent</option><option value="nature">Nature loop (local)</option><option value="pentecost-fire">Pentecost flames</option><option value="winepress">Winepress</option><option value="glory-rays">Glory rays</option><option value="living-water">Living water</option><option value="heavenly-clouds">Heavenly clouds</option><option value="burning-bush">Burning bush (calm)</option><option value="approaching-light">Approaching light</option><option value="misty-mountain">Misty mountain</option><option value="starry-sky">Starry sky</option><option value="floating-light">Floating light</option><option value="dawn-horizon">Dawn on the horizon</option><option value="still-waters">Still waters</option></select></label>
   <p class="background-help">The live overlay picks its background in the dashboard's Overlay settings; the old <code>?background=nature</code> URL opt-in still works. Playback uses only local assets and is disabled for reduced-motion preference.</p>
   <label>Second tile <select id="second"><option value="long">Long verse</option><option value="bilingual">Bilingual</option></select></label>
   <div class="btns">
