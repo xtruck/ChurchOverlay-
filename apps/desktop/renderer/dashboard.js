@@ -5619,6 +5619,10 @@
     .then((status) => {
       window.i18n.setLanguage(status.uiLanguage || "en")
       renderConfigRecovery(status.configRecovered)
+      // Keep the setup screen's saved choice in step with what it shows: the
+      // language main picked (saved, or the system's on a first run) is the
+      // one "Save and continue" sends unless the operator changes it.
+      setupSelectedUiLanguage = status.uiLanguage === "fr" ? "fr" : "en"
       setActiveOption(setupUiLanguageEl, "lang", status.uiLanguage || "en")
       setActiveOption(uiLanguageToggleEl, "lang", status.uiLanguage || "en")
 
@@ -5659,6 +5663,10 @@
       } else {
         if (status.organizationName) setupOrganizationNameEl.value = status.organizationName
         if (status.accentColor) setupAccentColorEl.value = status.accentColor
+        if (["english", "french", "bilingual"].includes(status.suggestedDisplayMode)) {
+          setupSelectedMode = status.suggestedDisplayMode
+          setActiveOption(setupDisplayModeEl, "mode", setupSelectedMode)
+        }
         showSetupScreen()
       }
     })
