@@ -9,7 +9,7 @@
 // logic as packages/shared/pcm-convert.ts (duplicated there deliberately;
 // see that file's comment in dashboard.js for why).
 //
-// Section 152: processorOptions.channel picks which input channel becomes the
+// Section 160: processorOptions.channel picks which input channel becomes the
 // mono stream ("left" = channel 1, the default and the old behaviour; "right" =
 // channel 2; "mix" = their average). With a 2-input USB interface the desk can
 // send the voice AUX on one input and the full mix on the other. Same logic as

@@ -109,7 +109,7 @@ function isAsrNoiseModePayload(payload: unknown): payload is { readonly mode: "n
   return isPlainObject(payload) && Object.keys(payload).length === 1 && (payload.mode === "normal" || payload.mode === "noisy" || payload.mode === "tongues")
 }
 
-/** Section 152: exactly the two routing switches, both booleans. */
+/** Section 160: exactly the two routing switches, both booleans. */
 function isMediaAudioRoutingPayload(payload: unknown): payload is { readonly byApp: boolean; readonly holdAsrDuringMedia: boolean } {
   return isPlainObject(payload) && Object.keys(payload).length === 2 && typeof payload.byApp === "boolean" && typeof payload.holdAsrDuringMedia === "boolean"
 }

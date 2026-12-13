@@ -199,7 +199,7 @@ export type MicHealthPayload = {
   readonly autoGain: boolean
   /** Operator noise/tongues strictness currently in effect (server/asr/noise-mode.ts). */
   readonly noiseMode?: "normal" | "noisy" | "tongues"
-  /** Section 152: media sound routing in effect, and whether transcription is on hold for a playing clip right now. */
+  /** Section 160: media sound routing in effect, and whether transcription is on hold for a playing clip right now. */
   readonly mediaAudio?: {
     readonly byApp: boolean
     readonly holdAsrDuringMedia: boolean

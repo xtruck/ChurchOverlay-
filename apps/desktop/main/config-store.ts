@@ -119,7 +119,7 @@ export type AppConfig = {
   readonly autoGain?: boolean
   /** Transcript strictness for loud rooms and speaking in tongues (server/asr/noise-mode.ts). Absent → "normal". */
   readonly noiseMode?: "normal" | "noisy" | "tongues"
-  /** Section 152: who plays media sound and whether transcription pauses for it. Absent → overlays play, no hold. */
+  /** Section 160: who plays media sound and whether transcription pauses for it. Absent → overlays play, no hold. */
   readonly mediaAudioRouting?: { readonly byApp: boolean; readonly holdAsrDuringMedia: boolean }
   /** Offline whisper.cpp engine as the last fallback. Absent → off (it is a download). */
   readonly localAsrEnabled?: boolean
@@ -797,7 +797,7 @@ export class ConfigStore {
   }
 }
 
-/** Section 152: the persisted media sound routing is exactly two booleans. */
+/** Section 160: the persisted media sound routing is exactly two booleans. */
 function isMediaAudioRoutingShape(value: unknown): value is { byApp: boolean; holdAsrDuringMedia: boolean } {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false
   const record = value as Record<string, unknown>

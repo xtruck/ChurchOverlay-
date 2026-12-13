@@ -1878,7 +1878,7 @@ header.topbar {
 .token-age { flex: 1; min-width: 0; font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .token-age-stale { color: var(--warn-text); font-weight: 600; }
 
-/* Section 152: mixing desk sound settings. */
+/* Section 160: mixing desk sound settings. */
 .media-audio-settings { margin-top: 8px; }
 .media-audio-settings > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .media-audio-hint { font-size: 12px; opacity: 0.75; margin: 4px 0 8px; }

@@ -7319,7 +7319,7 @@ test("SF-09: a mic:start while the mic is already running changes nothing (no AS
   }
 })
 
-test("AppCore (section 152): media:audio-routing marks media:show audioByApp, holds transcription while a clip plays, and is persisted", async () => {
+test("AppCore (section 160): media:audio-routing marks media:show audioByApp, holds transcription while a clip plays, and is persisted", async () => {
   await withMediaLibrary(async (mediaLibrary, dir) => {
     const source = join(dir, "clip.mp4")
     await writeFile(source, fakeMediaBytes(source))

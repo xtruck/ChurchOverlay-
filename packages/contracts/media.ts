@@ -21,7 +21,7 @@ export type MediaShowPayload = {
   /** Present only for kind "video"/"audio"; omitted for "image", which has no playback concept. */
   readonly playback?: MediaPlaybackState
   /**
-   * Section 152: true when the dashboard itself plays this cue's sound toward
+   * Section 160: true when the dashboard itself plays this cue's sound toward
    * the mixing desk. Every overlay copy (OBS browser source, hall screen) then
    * keeps its media muted. Absent means false: overlays play the sound, as before.
    */
@@ -29,7 +29,7 @@ export type MediaShowPayload = {
 }
 
 /**
- * media:audio-routing (operator-only command, section 152): who plays media
+ * media:audio-routing (operator-only command, section 160): who plays media
  * sound, and whether transcription pauses while a video or song is audible.
  */
 export type MediaAudioRoutingPayload = {

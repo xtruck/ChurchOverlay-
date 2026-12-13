@@ -1,4 +1,4 @@
-// Pure, DOM-free helpers for section 152 (media sound to the mixing desk,
+// Pure, DOM-free helpers for section 160 (media sound to the mixing desk,
 // desk feed in). Plain browser JS like mic-capture-guard.js (no build step),
 // loaded before dashboard.js, unit-tested by running the source in a vm.
 //

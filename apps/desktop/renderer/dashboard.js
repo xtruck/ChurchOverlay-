@@ -1120,7 +1120,7 @@
     diagEl.dataset.warn = warnings.length > 0 ? "true" : "false"
   }
   // ============================================================
-  // Section 152: media sound to the mixing desk, desk feed in.
+  // Section 160: media sound to the mixing desk, desk feed in.
   // Server-side switches (who plays media sound, hold transcription during
   // media) travel as media:audio-routing and come back in mic:health. Device
   // choices are kept on this PC only (localStorage): a device id means
@@ -3731,7 +3731,7 @@
     let stream
     try {
       // ARCHITECTURE.md section 8.3's recommended baseline.
-      // Section 152: the chosen input device, and line mode for a desk feed
+      // Section 160: the chosen input device, and line mode for a desk feed
       // (browser echo cancelling / noise suppression / auto gain off). With
       // nothing chosen this is exactly section 8.3's baseline, as before.
       stream = await navigator.mediaDevices.getUserMedia(mediaAudio.buildCaptureConstraints(await resolvedAudioSettings()))

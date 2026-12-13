@@ -1,7 +1,7 @@
 import type { MediaAudioRoutingPayload } from "../../../packages/contracts"
 
 /**
- * ARCHITECTURE.md section 152: who makes the sound of a video or song, and
+ * ARCHITECTURE.md section 160: who makes the sound of a video or song, and
  * whether transcription pauses while it plays.
  *
  * - byApp false (default, the behaviour before this section): every overlay

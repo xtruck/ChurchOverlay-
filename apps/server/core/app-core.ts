@@ -208,7 +208,7 @@ export type StartAppCoreOptions = {
   readonly transcriptionPolicy?: TranscriptionPolicy
   /** Called when the operator changes the noise mode, so the host can persist it. */
   readonly onNoiseModeChanged?: (mode: "normal" | "noisy" | "tongues") => void
-  /** Section 152: who plays media sound, and whether transcription pauses for it. Default: overlays play, no hold. */
+  /** Section 160: who plays media sound, and whether transcription pauses for it. Default: overlays play, no hold. */
   readonly mediaAudioRouting?: MediaAudioRouting
   /** Called when the operator changes media sound routing, so the host can persist it. */
   readonly onMediaAudioRoutingChanged?: (routing: MediaAudioRouting) => void
@@ -510,7 +510,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
   const adaptiveGain = options.adaptiveGain ?? new AdaptiveGain()
   const transcriptionPolicy = options.transcriptionPolicy ?? new TranscriptionPolicy()
   silenceGate.setNoiseMode(transcriptionPolicy.mode)
-  // Section 152: media sound routing and the "hold transcription during media" switch.
+  // Section 160: media sound routing and the "hold transcription during media" switch.
   let mediaAudioRouting: MediaAudioRouting = isMediaAudioRouting(options.mediaAudioRouting) ? options.mediaAudioRouting : DEFAULT_MEDIA_AUDIO_ROUTING
   const mediaAsrHold = new MediaAsrHold()
   /** Stamps the routing on every outgoing media:show, so each overlay copy knows whether to stay muted. */
@@ -2005,7 +2005,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     const wasCalibrating = silenceGate.isCalibrating()
     const gate = silenceGate.process(frame)
     const { rms, speech } = gate
-    // Section 152: while a video or song is audibly playing and the operator
+    // Section 160: while a video or song is audibly playing and the operator
     // asked for it, nothing reaches transcription. The stall watchdog is told
     // the frame was not forwarded, so a held clip never reads as a deaf engine.
     const holdEdge = mediaAsrHold.update(mediaAudioRouting, isMediaAudible(mediaPlayback.currentPayloadForSync()))
