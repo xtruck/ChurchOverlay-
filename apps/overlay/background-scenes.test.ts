@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { OVERLAY_BACKGROUNDS, OVERLAY_FILM_BACKGROUNDS } from "../../packages/contracts/overlay-style"
+import { OVERLAY_AUTO_BACKGROUNDS, OVERLAY_BACKGROUNDS, OVERLAY_FILM_BACKGROUNDS } from "../../packages/contracts/overlay-style"
 
 /**
  * ARCHITECTURE.md section 147: the animated background list lives in
@@ -86,7 +86,7 @@ test("the encoding script maps exactly the contract's film ids", () => {
 // in the contract, the page, the script, the translations or the gallery.
 test("section 147.5: the drawn CSS scenes are gone everywhere", () => {
   const OLD = ["pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds"]
-  assert.deepEqual([...OVERLAY_BACKGROUNDS], ["none", "nature", ...OVERLAY_FILM_BACKGROUNDS])
+  assert.deepEqual([...OVERLAY_BACKGROUNDS], ["none", "nature", ...OVERLAY_AUTO_BACKGROUNDS, ...OVERLAY_FILM_BACKGROUNDS])
   for (const id of OLD) {
     assert.ok(!(OVERLAY_BACKGROUNDS as readonly string[]).includes(id), `${id} is still in the contract`)
     for (const [name, source] of [["index.html", overlayHtml], ["overlay.js", overlayJs], ["i18n.js", i18n], ["card-gallery.mjs", gallery]] as const) {

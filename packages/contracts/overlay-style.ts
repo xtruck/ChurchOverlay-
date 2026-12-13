@@ -60,9 +60,18 @@ export const OVERLAY_FILM_BACKGROUNDS = [
   "film-doves",
   "film-cross-sunset",
 ] as const
-export const OVERLAY_BACKGROUNDS = ["none", "nature", ...OVERLAY_FILM_BACKGROUNDS] as const
+/**
+ * Section 163: two automatic modes that pick one of the films above for each
+ * verse shown. "auto-theme" plays the film that fits what the verse is about
+ * (fire, repentance, peace, light...); "auto-random" plays a different film
+ * for each verse. The overlay resolves them locally (verse-theme.js), with no
+ * network and no model, and deterministically so every screen agrees.
+ */
+export const OVERLAY_AUTO_BACKGROUNDS = ["auto-theme", "auto-random"] as const
+export const OVERLAY_BACKGROUNDS = ["none", "nature", ...OVERLAY_AUTO_BACKGROUNDS, ...OVERLAY_FILM_BACKGROUNDS] as const
 export type OverlayBackground = (typeof OVERLAY_BACKGROUNDS)[number]
 export type OverlayFilmBackground = (typeof OVERLAY_FILM_BACKGROUNDS)[number]
+export type OverlayAutoBackground = (typeof OVERLAY_AUTO_BACKGROUNDS)[number]
 
 /**
  * Section 147.4: how strongly a video background shows. `backgroundIntensity`
