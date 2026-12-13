@@ -19,6 +19,8 @@
     cards: $("ov-cards"),
     transitions: $("ov-transitions"),
     backgrounds: $("ov-backgrounds"),
+    bgIntensity: $("ov-bg-intensity"),
+    bgVeil: $("ov-bg-veil"),
     customBox: $("ov-custom"),
     customGrid: $("ov-custom-grid"),
     customOpacity: $("ov-custom-opacity"),
@@ -74,7 +76,7 @@
 
   /** Settings the server stores: the received style minus revision/colours (colours only matter for custom). */
   function settingsFrom(s) {
-    const out = { paletteId: s.paletteId, card: s.card, transition: s.transition, background: s.background, brand: JSON.parse(JSON.stringify(s.brand)) }
+    const out = { paletteId: s.paletteId, card: s.card, transition: s.transition, background: s.background, backgroundIntensity: s.backgroundIntensity, backgroundVeil: s.backgroundVeil, brand: JSON.parse(JSON.stringify(s.brand)) }
     if (s.paletteId === "custom") out.customColors = { ...s.colors }
     return out
   }
@@ -168,7 +170,7 @@
       els.transitions.appendChild(b)
     }
   }
-  // Section 147: what plays behind the card (none / nature video / CSS scenes).
+  // Section 147: what plays behind the card (none / nature video / CSS scenes / filmed loops).
   function buildBackgrounds() {
     els.backgrounds.textContent = ""
     for (const bg of meta.backgrounds || []) {
@@ -216,6 +218,9 @@
     els.cards.querySelectorAll("[data-card]").forEach((b) => b.classList.toggle("active", b.dataset.card === style.card))
     els.transitions.querySelectorAll("[data-transition]").forEach((b) => b.classList.toggle("active", b.dataset.transition === style.transition))
     els.backgrounds.querySelectorAll("[data-background]").forEach((b) => b.classList.toggle("active", b.dataset.background === style.background))
+    setValue(els.bgIntensity, style.backgroundIntensity)
+    setValue(els.bgVeil, style.backgroundVeil)
+    els.bgIntensity.disabled = els.bgVeil.disabled = style.background === "none"
     const isCustom = style.paletteId === "custom"
     els.customBox.hidden = !isCustom
     if (isCustom) {
@@ -336,6 +341,8 @@
   // ---------- wiring ----------
   function wire() {
     els.customOpacity.addEventListener("input", () => edit((s) => { s.customColors.cardOpacity = Number(els.customOpacity.value) }))
+    els.bgIntensity.addEventListener("input", () => edit((s) => { s.backgroundIntensity = Number(els.bgIntensity.value) }))
+    els.bgVeil.addEventListener("input", () => edit((s) => { s.backgroundVeil = Number(els.bgVeil.value) }))
     els.nameText.addEventListener("input", () => edit((s) => { s.brand.name.text = els.nameText.value; if (els.nameText.value.trim()) s.brand.name.visible = true }))
     els.nameVisible.addEventListener("change", () => edit((s) => { s.brand.name.visible = els.nameVisible.checked }))
     els.nameFont.addEventListener("change", () => edit((s) => { s.brand.name.font = els.nameFont.value }))

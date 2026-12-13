@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { OVERLAY_BACKGROUNDS, OVERLAY_SCENE_BACKGROUNDS } from "../../packages/contracts/overlay-style"
+import { OVERLAY_BACKGROUNDS, OVERLAY_FILM_BACKGROUNDS, OVERLAY_SCENE_BACKGROUNDS } from "../../packages/contracts/overlay-style"
 
 /**
  * ARCHITECTURE.md section 147: the animated background list lives in
@@ -42,7 +42,7 @@ test("every scene has a display rule and DOM markup in the overlay page", () => 
 })
 
 test("every scene and the picker labels have an English and a French name", () => {
-  for (const key of ["overlay.backgroundTitle", "overlay.backgroundHint"]) {
+  for (const key of ["overlay.backgroundTitle", "overlay.backgroundHint", "overlay.backgroundIntensity", "overlay.backgroundVeil"]) {
     assert.equal([...i18n.matchAll(new RegExp(`"${key.replace(".", "\\.")}":`, "g"))].length, 2, `${key} must exist in both languages`)
   }
   for (const bg of OVERLAY_BACKGROUNDS) {
@@ -57,6 +57,10 @@ test("the dashboard builds the background picker from meta and never drops backg
   // The one silent-regression trap: settingsFrom omitting background would
   // reset the operator's choice to none on ANY unrelated overlay edit.
   assert.ok(overlaySettings.includes("background: s.background"), "settingsFrom must carry background through")
+  // Same trap for section 147.4's two sliders.
+  assert.ok(overlaySettings.includes("backgroundIntensity: s.backgroundIntensity"), "settingsFrom must carry backgroundIntensity through")
+  assert.ok(overlaySettings.includes("backgroundVeil: s.backgroundVeil"), "settingsFrom must carry backgroundVeil through")
+  assert.ok(dashboardHtml.includes('id="ov-bg-intensity"') && dashboardHtml.includes('id="ov-bg-veil"'), "the intensity and veil sliders are missing")
 })
 
 test("scenes freeze under prefers-reduced-motion", () => {
@@ -69,8 +73,8 @@ test("gallery previews every scene through the validated hook", () => {
   const select = gallery.match(/<select id="scene">([\s\S]*?)<\/select>/)
   assert.ok(select, "the gallery scene select is missing")
   const options = [...(select[1] ?? "").matchAll(/value="([a-z-]+)"/g)].map((m) => m[1])
-  for (const scene of OVERLAY_SCENE_BACKGROUNDS) {
-    assert.ok(options.includes(scene), `the gallery cannot preview scene-${scene}`)
+  for (const scene of [...OVERLAY_SCENE_BACKGROUNDS, ...OVERLAY_FILM_BACKGROUNDS]) {
+    assert.ok(options.includes(scene), `the gallery cannot preview ${scene}`)
   }
   assert.ok(gallery.includes("background: \"none\""), "the gallery's overlay:style payload must carry background")
 })
@@ -107,4 +111,26 @@ test("the fire and liquid warps are ANIMATED SVG turbulence, applied only when m
     const end = start + block.length
     assert.ok(uses.every((index) => index >= start && index < end), `${id} must only be applied inside the no-preference media block`)
   }
+})
+
+test("section 147.4: filmed backgrounds play ONLY local files named from the closed list, and freeze to a still under reduced motion", () => {
+  for (const id of OVERLAY_FILM_BACKGROUNDS) assert.match(id, /^film-[a-z-]+$/)
+  // The file name is built from the validated id, never from the payload.
+  assert.ok(overlayJs.includes('"backgrounds/" + id + ".mp4"'), "films must load from backgrounds/<id>.mp4")
+  assert.ok(overlayJs.includes("isLocal(url)"), "a film must refuse any non-local source")
+  assert.ok(overlayJs.includes('"backgrounds/" + bg + ".jpg"'), "a film must freeze into its local still frame")
+  assert.ok(/@media \(prefers-reduced-motion: reduce\) \{ html:not\(\.film-still\) #nature-background-video \{ display: none; \}/.test(overlayHtml), "reduced motion must hide every playing video")
+  // Intensity and veil are opacity and colour only: nothing OBS must repaint per frame.
+  assert.ok(overlayHtml.includes("opacity: var(--bg-intensity, 1)"), "the video opacity must follow --bg-intensity")
+  assert.ok(overlayHtml.includes("var(--bg-veil, 0.3)"), "the veil must follow --bg-veil")
+})
+
+test("no card blurs over an animated or filmed background", () => {
+  assert.ok(overlayHtml.includes("html.nature-background #verse #verse-card[class]") && overlayHtml.includes("backdrop-filter: none"), "the no-blur rule over backgrounds is missing")
+})
+
+test("the encoding script maps exactly the contract's film ids", () => {
+  const script = read("scripts", "encode-film-backgrounds.mjs")
+  const mapped = [...script.matchAll(/^\s+\d+: "(film-[a-z-]+)",$/gm)].map((m) => m[1])
+  assert.deepEqual([...mapped].sort(), [...OVERLAY_FILM_BACKGROUNDS].sort())
 })

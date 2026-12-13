@@ -79,7 +79,7 @@ const SHIM = String.raw`
     var p = PALETTES.filter(function (x) { return x.id === paletteId })[0] || PALETTES[0]
     revision += 1
     send("overlay:style", {
-      revision: revision, paletteId: p.id, card: card, transition: transition || "cinematic", background: "none",
+      revision: revision, paletteId: p.id, card: card, transition: transition || "cinematic", background: "none", backgroundIntensity: 0.85, backgroundVeil: 0.3,
       brand: { name: { visible: false, text: "", font: "sans", size: 28, weight: 600, plate: true, x: 90, y: 5, scale: 1, rotation: 0, opacity: 0.85 }, logo: { visible: false, version: 0, x: 6, y: 9, scale: 1, rotation: 0, opacity: 1 } },
       colors: p.colors
     })
@@ -192,7 +192,7 @@ const gallery = `<!DOCTYPE html>
   <label>Palette <select id="palette"></select></label>
   <label>Layout <select id="layout"><option value="lower-third">Lower third</option><option value="fullscreen">Fullscreen</option></select></label>
   <label>Transition <select id="transition"></select></label>
-  <label>Background <select id="scene"><option value="stage">Stage (dark)</option><option value="bright">Bright</option><option value="none">Transparent</option><option value="nature">Nature loop (local)</option><option value="pentecost-fire">Pentecost flames</option><option value="winepress">Winepress</option><option value="glory-rays">Glory rays</option><option value="living-water">Living water</option><option value="heavenly-clouds">Heavenly clouds</option></select></label>
+  <label>Background <select id="scene"><option value="stage">Stage (dark)</option><option value="bright">Bright</option><option value="none">Transparent</option><option value="nature">Nature loop (local)</option><option value="pentecost-fire">Pentecost flames</option><option value="winepress">Winepress</option><option value="glory-rays">Glory rays</option><option value="living-water">Living water</option><option value="heavenly-clouds">Heavenly clouds</option><option value="film-burning-bush">Burning bush (film)</option><option value="film-light-rays">Rays of light (film)</option><option value="film-misty-mountain">Misty mountain (film)</option><option value="film-starry-sky">Starry sky (film)</option><option value="film-bokeh-lights">Soft lights (film)</option><option value="film-dawn-mist">Dawn over the mist (film)</option><option value="film-calm-sea">Calm sea (film)</option><option value="film-bread-wine">Bread and wine (film)</option><option value="film-pentecost-flames">Pentecost flames (film)</option><option value="film-grapes">Grapes on the vine (film)</option><option value="film-shepherd">Shepherd and sheep (film)</option><option value="film-wheat-harvest">Wheat harvest (film)</option><option value="film-oil-lamp">Oil lamp (film)</option><option value="film-doves">Doves (film)</option><option value="film-cross-sunset">Cross at sunset (film)</option></select></label>
   <p class="background-help">The live overlay picks its background in the dashboard's Overlay settings; the old <code>?background=nature</code> URL opt-in still works. Playback uses only local assets and is disabled for reduced-motion preference.</p>
   <label>Second tile <select id="second"><option value="long">Long verse</option><option value="bilingual">Bilingual</option></select></label>
   <div class="btns">

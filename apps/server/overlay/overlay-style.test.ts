@@ -118,10 +118,10 @@ test("section 133: transition defaults to cinematic, accepts the closed list onl
 // ARCHITECTURE.md section 147: the animated background style.
 test("section 147: background defaults to none, accepts the closed list only, and old stored settings load", () => {
   assert.equal(defaultOverlayStyleSettings().background, "none")
-  for (const background of ["none", "nature", "pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds"]) {
+  for (const background of ["none", "nature", "pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds", "film-burning-bush", "film-grapes", "film-cross-sunset"]) {
     assert.equal(normalizeOverlayStyleSettings({ background }).background, background)
   }
-  for (const bad of ["flames", "<script>", 3, null, "", "NATURE"]) {
+  for (const bad of ["flames", "<script>", 3, null, "", "NATURE", "film-", "film-../../secret", "film-lava"]) {
     assert.equal(normalizeOverlayStyleSettings({ background: bad }).background, "none")
   }
   // A settings object stored before section 147 has no background field at all.
@@ -137,4 +137,32 @@ test("section 147: background defaults to none, accepts the closed list only, an
   const { background: _b2, ...missing } = good
   void _b2
   assert.equal(isOverlayStylePayload(missing), false)
+})
+
+// Section 147.4: intensity and veil of the background.
+test("section 147.4: background intensity and veil default, clamp, round and survive old settings", () => {
+  const d = defaultOverlayStyleSettings()
+  assert.equal(d.backgroundIntensity, 0.85)
+  assert.equal(d.backgroundVeil, 0.3)
+  assert.equal(normalizeOverlayStyleSettings({ backgroundIntensity: 0.6, backgroundVeil: 0.5 }).backgroundIntensity, 0.6)
+  assert.equal(normalizeOverlayStyleSettings({ backgroundIntensity: 0, backgroundVeil: -1 }).backgroundIntensity, 0.2)
+  assert.equal(normalizeOverlayStyleSettings({ backgroundVeil: -1 }).backgroundVeil, 0)
+  assert.equal(normalizeOverlayStyleSettings({ backgroundIntensity: 9, backgroundVeil: 9 }).backgroundIntensity, 1)
+  assert.equal(normalizeOverlayStyleSettings({ backgroundVeil: 9 }).backgroundVeil, 0.8)
+  assert.equal(normalizeOverlayStyleSettings({ backgroundIntensity: 0.33333 }).backgroundIntensity, 0.33)
+  for (const bad of [NaN, Infinity, "0.5", null, "calc(1)"]) {
+    assert.equal(normalizeOverlayStyleSettings({ backgroundIntensity: bad, backgroundVeil: bad }).backgroundIntensity, 0.85)
+    assert.equal(normalizeOverlayStyleSettings({ backgroundIntensity: bad, backgroundVeil: bad }).backgroundVeil, 0.3)
+  }
+  // Settings stored before 147.4 have neither field.
+  const { backgroundIntensity: _i, backgroundVeil: _v, ...legacy } = d
+  void _i
+  void _v
+  const loaded = normalizeOverlayStyleSettings({ ...legacy, background: "film-doves" })
+  assert.equal(loaded.background, "film-doves")
+  assert.equal(loaded.backgroundIntensity, 0.85)
+  assert.equal(loaded.backgroundVeil, 0.3)
+  const good = resolveOverlayStyle(d, 3)
+  assert.equal(isOverlayStylePayload({ ...good, backgroundVeil: 0.5 }), true)
+  assert.equal(isOverlayStylePayload({ ...good, backgroundVeil: 5 }), false)
 })
