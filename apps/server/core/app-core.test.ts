@@ -7388,6 +7388,7 @@ test("AppCore (section 152): a range follows the reading verse by verse, numbere
   } finally {
     await app.stop()
   }
+})
 
 test("AppCore (section 160): media:audio-routing marks media:show audioByApp, holds transcription while a clip plays, and is persisted", async () => {
   await withMediaLibrary(async (mediaLibrary, dir) => {
