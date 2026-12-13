@@ -207,6 +207,16 @@
   })
   document.title = "ChurchOverlay — " + t("title")
 
+  // Section 152: a verse read inside an announced range labels the whole
+  // span ("Psaume 23:1-6") while its text shows the verse itself, numbered.
+  function labelReference(payload) {
+    const r = payload && payload.readingRange
+    if (r && Number.isInteger(r.start) && Number.isInteger(r.end) && r.end > r.start) {
+      return { reference: Object.assign({}, payload.reference, { verse: r.start }), verseEnd: r.end }
+    }
+    return { reference: payload.reference, verseEnd: payload.verseEnd }
+  }
+
   const FRENCH_BOOK_NAMES = {
     genesis: "Genèse", exodus: "Exode", leviticus: "Lévitique", numbers: "Nombres",
     deuteronomy: "Deutéronome", joshua: "Josué", judges: "Juges", ruth: "Ruth",
@@ -472,7 +482,7 @@
   function showPendingVerse(payload, timestamp) {
     pendingVerse = payload
     pendingVerseSince = Number.isFinite(timestamp) && timestamp <= Date.now() ? timestamp : Date.now()
-    pendingVerseRefEl.textContent = referenceText(payload.reference, payload.translation, payload.verseEnd)
+    pendingVerseRefEl.textContent = referenceText(labelReference(payload).reference, payload.translation, labelReference(payload).verseEnd)
     pendingVerseTextEl.textContent = typeof payload.heard === "string" ? payload.heard : (payload.text || "")
     pendingVerseEl.hidden = false
     renderPendingVerseAge()
@@ -661,10 +671,10 @@
         renderSceneList()
       } else if (message.type === "verse:pending" && message.payload?.reference) {
         showPendingVerse(message.payload, message.timestamp)
-        resolveVerseAck("toastPending", referenceText(message.payload.reference, message.payload.translation, message.payload.verseEnd))
+        resolveVerseAck("toastPending", referenceText(labelReference(message.payload).reference, message.payload.translation, labelReference(message.payload).verseEnd))
       } else if (message.type === "verse:show" && message.payload?.reference) {
         clearPendingVerse()
-        const shownText = referenceText(message.payload.reference, message.payload.translation, message.payload.verseEnd)
+        const shownText = referenceText(labelReference(message.payload).reference, message.payload.translation, labelReference(message.payload).verseEnd)
         renderOnScreen(shownText)
         resolveVerseAck("toastShown", shownText)
       } else if (message.type === "verse:clear") {

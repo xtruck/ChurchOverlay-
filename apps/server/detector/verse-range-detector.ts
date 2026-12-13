@@ -61,11 +61,11 @@ export type VerseRangeDetectorOptions = { readonly learnedAliases?: LearnedAlias
 // single patterns use as their negative lookahead — joins the start verse to
 // the end verse.
 const RANGE_DOUBLE_KEYWORD_PATTERN = new RegExp(
-  String.raw`(?<![\p{L}\d])((?:[123]\s+)?\p{L}[\p{L}]+)(?:[\s,]+(?:au|à|a|dans\s+le|in|at))?[\s,]+(?:chapitre|chapter)[\s,]+(\d{1,3})(?:[\s,]+(?:et|and)[\s,]+|[\s,]+)(?:le\s+|the\s+)?(?:versets?|verses?)[\s,]+(\d{1,3})(?:${RANGE_TAIL})(\d{1,3})(?![\p{L}\d]|\s*[.,:]\s*\d)`,
+  String.raw`(?<![\p{L}\d])((?:[123]\s+)?\p{L}[\p{L}]+)(?:[\s,]+(?:au|à|a|dans\s+le|in|at))?[\s,]+(?:chapitre|chapter)[\s,]+(\d{1,3})(?:[\s,]+(?:et|and)[\s,]+|[\s,]+)(?:les?\s+|du\s+|des\s+|the\s+|from\s+)?(?:versets?|verses?)[\s,]+(\d{1,3})(?:${RANGE_TAIL})(\d{1,3})(?![\p{L}\d]|\s*[.,:]\s*\d)`,
   "giu"
 )
 const RANGE_SINGLE_KEYWORD_PATTERN = new RegExp(
-  String.raw`(?<![\p{L}\d])((?:[123]\s+)?\p{L}[\p{L}]+)[\s,]+(\d{1,3})(?:[\s,]+(?:et|and)[\s,]+|[\s,]+)(?:chapitre|chapter|versets?|verses?|le\s+versets?|the\s+verses?)[\s,]+(\d{1,3})(?:${RANGE_TAIL})(\d{1,3})(?![\p{L}\d]|\s*[.,:]\s*\d)`,
+  String.raw`(?<![\p{L}\d])((?:[123]\s+)?\p{L}[\p{L}]+)[\s,]+(\d{1,3})(?:[\s,]+(?:et|and)[\s,]+|[\s,]+)(?:chapitre|chapter|versets?|verses?|(?:les?|du|des)\s+versets?|(?:the|from)\s+verses?)[\s,]+(\d{1,3})(?:${RANGE_TAIL})(\d{1,3})(?![\p{L}\d]|\s*[.,:]\s*\d)`,
   "giu"
 )
 // The dictated compact forms: "Jean 3:16-18", "Jean 3.16-18", the ASR pause
