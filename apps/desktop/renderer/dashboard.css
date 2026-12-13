@@ -1879,7 +1879,7 @@ header.topbar {
 .token-age-stale { color: var(--warn-text); font-weight: 600; }
 
 /* ==========================================================================
-   Windows 11 title bar and Mica (ARCHITECTURE.md section 154)
+   Windows 11 title bar and Mica (ARCHITECTURE.md section 162)
    Only active when main adds ?chrome=win or ?chrome=win-mica (Windows only).
    The top bar becomes the title bar: empty space drags the window, every
    control stays clickable, and the right edge leaves room for the system's

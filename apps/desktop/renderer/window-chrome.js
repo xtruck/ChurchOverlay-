@@ -1,5 +1,5 @@
 /*
- * ARCHITECTURE.md section 154: reads ?chrome= that the main process adds on
+ * ARCHITECTURE.md section 162: reads ?chrome= that the main process adds on
  * Windows only, and turns on the matching CSS before the first paint
  * (loaded in <head>). "win": custom title bar. "win-mica": custom title bar
  * on a Mica window. Any other value, or none, changes nothing.

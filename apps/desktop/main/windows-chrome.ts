@@ -1,7 +1,7 @@
 import type { BrowserWindowConstructorOptions } from "electron"
 
 /**
- * ARCHITECTURE.md section 154: the Windows 11 look for the operator window.
+ * ARCHITECTURE.md section 162: the Windows 11 look for the operator window.
  *
  * On Windows the app draws its own title bar (the existing top bar becomes
  * draggable) and keeps the system's minimise / maximise / close buttons

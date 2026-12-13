@@ -1026,7 +1026,7 @@ async function startServicesNow(config: AppConfig): Promise<StartedServices> {
   }
 }
 
-// ARCHITECTURE.md section 154: Windows title bar and Mica, decided once from the OS.
+// ARCHITECTURE.md section 162: Windows title bar and Mica, decided once from the OS.
 const windowsChrome = windowsChromeFor(process.platform, release())
 
 function createDashboardWindow(): void {
