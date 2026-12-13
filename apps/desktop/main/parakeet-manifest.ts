@@ -1,4 +1,4 @@
-// Section 153: every artifact of the Parakeet engine, pinned to an exact URL
+// Section 161: every artifact of the Parakeet engine, pinned to an exact URL
 // and SHA-256. The installer refuses anything else.
 //
 // Runtime: sherpa-onnx-node 2.0.4 (Apache-2.0, k2-fsa, released Nov 2026) and
@@ -12,7 +12,7 @@
 // sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2.
 //
 // To upgrade: pick new versions, recompute every hash, review the diff, and
-// re-run the benchmark in ARCHITECTURE.md section 153.
+// re-run the benchmark in ARCHITECTURE.md section 161.
 
 export type PinnedFile = { readonly url: string; readonly sha256: string; readonly size: number }
 

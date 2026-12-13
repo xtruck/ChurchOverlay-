@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { join } from "node:path"
 
 /**
- * ARCHITECTURE.md section 153: the Parakeet TDT 0.6B v3 local engine.
+ * ARCHITECTURE.md section 161: the Parakeet TDT 0.6B v3 local engine.
  *
  * Runs in an Electron utility process (never in main, never through the
  * RunAsNode fuse, which stays off, section 149) and speaks the same tiny HTTP

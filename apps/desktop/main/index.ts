@@ -699,7 +699,7 @@ async function startServicesNow(config: AppConfig): Promise<StartedServices> {
     localWhisperServer =
       "modulesDir" in localStatus
         ? new WhisperServerProcess({
-            // Section 153: Parakeet runs in an Electron utility process (the RunAsNode fuse stays off).
+            // Section 161: Parakeet runs in an Electron utility process (the RunAsNode fuse stays off).
             serverPath: join(__dirname, "..", "..", "server", "asr", "parakeet-sidecar.js"),
             modelPath: localStatus.modelDir,
             buildArgs: (port, threads) => ["--modules-dir", localStatus.modulesDir, "--model-dir", localStatus.modelDir, "--port", String(port), "--threads", String(threads)],

@@ -6,7 +6,7 @@ import { PARAKEET_MODEL, PARAKEET_RUNTIME, type PinnedFile } from "./parakeet-ma
 import { atomicWrite, downloadWithProgress, exists } from "./local-asr-installer"
 
 /**
- * Section 153: downloads the Parakeet engine on demand (never in the
+ * Section 161: downloads the Parakeet engine on demand (never in the
  * installer, never at service start). Same rules as the faster-whisper
  * installer (section 113): every artifact pinned by URL and SHA-256 and
  * verified before a byte is written, the runtime built in a staging folder

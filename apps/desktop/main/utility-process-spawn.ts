@@ -3,7 +3,7 @@ import type { ChildProcess, SpawnOptions } from "node:child_process"
 import { utilityProcess } from "electron"
 
 /**
- * Section 153: lets WhisperServerProcess (which expects child_process.spawn)
+ * Section 161: lets WhisperServerProcess (which expects child_process.spawn)
  * run a JavaScript engine in an Electron utility process. A utility process
  * is a real Node.js child that can load native addons; using it keeps the
  * RunAsNode fuse off (section 149) instead of re-running the app binary as Node.
