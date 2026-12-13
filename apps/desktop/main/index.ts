@@ -45,6 +45,9 @@ import { LocalWhisperProvider } from "../../server/asr/local-whisper-provider"
 import { WhisperServerProcess, localEngineThreads, watchSystemResume } from "../../server/asr/local-whisper-server"
 import { LocalAsrInstaller, LOCAL_MODELS, type LocalAsrInstallState, type LocalModelId } from "./local-asr-installer"
 import { FasterWhisperInstaller, type FasterWhisperInstallState } from "./faster-whisper-installer"
+import { ParakeetInstaller, type ParakeetInstallState } from "./parakeet-installer"
+import { PARAKEET_DOWNLOAD_MB } from "./parakeet-manifest"
+import { spawnUtilityProcess } from "./utility-process-spawn"
 import { SermonNotesGenerator } from "../../server/ai/sermon-notes-generator"
 import { buildServiceSummaryInput, SERVICE_SUMMARY_SYSTEM_PROMPT } from "../../server/ai/service-summary"
 import {
@@ -274,8 +277,9 @@ function markLocalEngineAbandoned(info: { attempts: number }): void {
 }
 let localAsrInstaller: LocalAsrInstaller | null = null
 let fasterWhisperInstaller: FasterWhisperInstaller | null = null
+let parakeetInstaller: ParakeetInstaller | null = null
 
-type LocalEngine = "whisper.cpp" | "faster-whisper"
+type LocalEngine = "whisper.cpp" | "faster-whisper" | "parakeet"
 
 function setAsrLanguage(mode: DisplayMode): void {
   groqAsr?.setLanguage(whisperLanguageFor(mode))
@@ -695,7 +699,20 @@ async function startServicesNow(config: AppConfig): Promise<StartedServices> {
   localEngineAbandoned = false
   if (localStatus?.state === "ready") {
     localWhisperServer =
-      "pythonPath" in localStatus
+      "modulesDir" in localStatus
+        ? new WhisperServerProcess({
+            // Section 161: Parakeet runs in an Electron utility process (the RunAsNode fuse stays off).
+            serverPath: join(__dirname, "..", "..", "server", "asr", "parakeet-sidecar.js"),
+            modelPath: localStatus.modelDir,
+            buildArgs: (port, threads) => ["--modules-dir", localStatus.modulesDir, "--model-dir", localStatus.modelDir, "--port", String(port), "--threads", String(threads)],
+            spawnImpl: spawnUtilityProcess as unknown as typeof import("node:child_process").spawn,
+            // Loading 650 MB of model and a warm-up decode; antivirus scans make the first start slower.
+            readyTimeoutMs: 120_000,
+            logger,
+            threads: localThreads,
+            onRestartAbandoned: markLocalEngineAbandoned,
+          })
+        : "pythonPath" in localStatus
         ? new WhisperServerProcess({
             serverPath: localStatus.pythonPath,
             modelPath: localStatus.modelDir,
@@ -798,6 +815,19 @@ async function startServicesNow(config: AppConfig): Promise<StartedServices> {
     silenceGate: new SilenceGate({ threshold: getAudioProfileSettings(config.audioProfile).silenceThreshold, robust: true }),
     adaptiveGain: new AdaptiveGain({ enabled: config.autoGain ?? true }),
     transcriptionPolicy,
+    ...(config.mediaAudioRouting === undefined ? {} : { mediaAudioRouting: config.mediaAudioRouting }),
+    onMediaAudioRoutingChanged: (routing) => {
+      if (activeConfig) activeConfig = { ...activeConfig, mediaAudioRouting: routing }
+      getConfigStore()
+        .update((existing) => ({ ...existing, mediaAudioRouting: routing }))
+        .catch((err) => {
+          logger.error({
+            component: "main",
+            event: "media-audio-routing-persist-failed",
+            error: err instanceof Error ? err.message : String(err),
+          })
+        })
+    },
     onNoiseModeChanged: (mode) => {
       if (activeConfig) activeConfig = { ...activeConfig, noiseMode: mode }
       getConfigStore()
@@ -1362,17 +1392,23 @@ function getFasterWhisperInstaller(): FasterWhisperInstaller {
   return fasterWhisperInstaller
 }
 
+function getParakeetInstaller(): ParakeetInstaller {
+  if (!parakeetInstaller) parakeetInstaller = new ParakeetInstaller({ rootDir: join(app.getPath("userData"), "parakeet") })
+  return parakeetInstaller
+}
+
 function toModelId(value: unknown): LocalModelId {
   return value === "small" ? "small" : "base"
 }
 
 function toEngine(value: unknown): LocalEngine {
-  return value === "faster-whisper" ? "faster-whisper" : "whisper.cpp"
+  return value === "faster-whisper" || value === "parakeet" ? value : "whisper.cpp"
 }
 
-type LocalEngineState = LocalAsrInstallState | FasterWhisperInstallState
+type LocalEngineState = LocalAsrInstallState | FasterWhisperInstallState | ParakeetInstallState
 
 function getLocalEngineStatus(engine: LocalEngine, model: LocalModelId): Promise<LocalEngineState> {
+  if (engine === "parakeet") return getParakeetInstaller().status() // one model: base/small does not apply
   return engine === "faster-whisper" ? getFasterWhisperInstaller().status(model) : getLocalAsrInstaller().status(model)
 }
 
@@ -1380,6 +1416,7 @@ function getLocalEngineStatus(engine: LocalEngine, model: LocalModelId): Promise
 const LOCAL_DOWNLOAD_MB: Readonly<Record<LocalEngine, Readonly<Record<LocalModelId, number>>>> = {
   "whisper.cpp": { base: LOCAL_MODELS.base.approxMb, small: LOCAL_MODELS.small.approxMb },
   "faster-whisper": { base: 330, small: 640 },
+  parakeet: { base: PARAKEET_DOWNLOAD_MB, small: PARAKEET_DOWNLOAD_MB },
 }
 
 ipcMain.handle("get-local-asr-status", async (_event, model: unknown, engine: unknown) => {
@@ -1397,7 +1434,11 @@ ipcMain.handle("install-local-asr", async (event, model: unknown, engine: unknow
     if (!sender.isDestroyed()) sender.send("local-asr-progress", state)
   }
   const result: LocalEngineState =
-    kind === "faster-whisper" ? await getFasterWhisperInstaller().install(id, onProgress) : await getLocalAsrInstaller().install(id, onProgress)
+    kind === "parakeet"
+      ? await getParakeetInstaller().install(onProgress)
+      : kind === "faster-whisper"
+        ? await getFasterWhisperInstaller().install(id, onProgress)
+        : await getLocalAsrInstaller().install(id, onProgress)
   return result
 })
 

@@ -31,6 +31,7 @@ export type WsCommandType =
   | "asr:return-primary"
   | "mic:auto-gain"
   | "asr:noise-mode"
+  | "media:audio-routing"
   | "timer:start"
   | "timer:stop"
   | "timer:reset"
@@ -198,6 +199,12 @@ export type MicHealthPayload = {
   readonly autoGain: boolean
   /** Operator noise/tongues strictness currently in effect (server/asr/noise-mode.ts). */
   readonly noiseMode?: "normal" | "noisy" | "tongues"
+  /** Section 160: media sound routing in effect, and whether transcription is on hold for a playing clip right now. */
+  readonly mediaAudio?: {
+    readonly byApp: boolean
+    readonly holdAsrDuringMedia: boolean
+    readonly asrHeld: boolean
+  }
   /** Level a frame must reach to count as speech right now (PCM16 RMS), after noise-floor adaptation. */
   readonly gateThreshold?: number
   /** Tracked room noise floor (speech-band RMS). */
@@ -215,7 +222,8 @@ export type MicHealthPayload = {
 
 /**
  * mic:start-failed (SF-06) — operator-only: the server could not start transcription for a mic:start (ASR unreachable, start timed out).
- * The server has reverted to "mic not running"; the dashboard must stop showing "listening". eason is scrubbed of credentials.
+ * The server has reverted to "mic not running"; the dashboard must stop showing "listening". 
+eason is scrubbed of credentials.
  */
 export type MicStartFailedPayload = {
   readonly reason: string
