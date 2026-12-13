@@ -1317,9 +1317,11 @@
   let localSizeMb = 0
 
   function renderLocalEngineHint() {
-    const key = localEngine === "faster-whisper" ? "localAsr.engineHintFw" : "localAsr.engineHintCpp"
+    const key = localEngine === "parakeet" ? "localAsr.engineHintParakeet" : localEngine === "faster-whisper" ? "localAsr.engineHintFw" : "localAsr.engineHintCpp"
     localAsrEngineHintEl.dataset.i18n = key // keeps the hint right when the UI language changes
     localAsrEngineHintEl.textContent = t(key)
+    // Parakeet ships one model (section 153): the Standard / More accurate choice does not apply.
+    localAsrModelToggleEl.hidden = localEngine === "parakeet"
   }
 
   function renderLocalAsr(install, asr) {

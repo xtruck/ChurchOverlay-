@@ -122,7 +122,7 @@ export type AppConfig = {
   /** Offline whisper.cpp engine as the last fallback. Absent → off (it is a download). */
   readonly localAsrEnabled?: boolean
   readonly localAsrModel?: "base" | "small"
-  readonly localAsrEngine?: "whisper.cpp" | "faster-whisper"
+  readonly localAsrEngine?: "whisper.cpp" | "faster-whisper" | "parakeet"
   /**
    * ARCHITECTURE.md section 107 — always present after decode() (defaults
    * to "ls1910", the sole French translation before this existed, same
@@ -721,7 +721,7 @@ export class ConfigStore {
     const gain = bool("autoGain", autoGain)
     const localEnabled = bool("localAsrEnabled", localAsrEnabled)
     const localModel = oneOf("localAsrModel", localAsrModel, ["base", "small"] as const)
-    const localEngine = oneOf("localAsrEngine", localAsrEngine, ["whisper.cpp", "faster-whisper"] as const)
+    const localEngine = oneOf("localAsrEngine", localAsrEngine, ["whisper.cpp", "faster-whisper", "parakeet"] as const)
     const warningAck = bool("allowPhoneRemoteWarningAck", stored.allowPhoneRemoteWarningAck)
     const operatorGeneratedAt = text("operatorTokenGeneratedAt", stored.operatorTokenGeneratedAt)
     const viewerGeneratedAt = text("viewerTokenGeneratedAt", stored.viewerTokenGeneratedAt)
