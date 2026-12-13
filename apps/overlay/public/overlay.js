@@ -142,6 +142,16 @@
     return FRENCH_TRANSLATIONS.has(String(translation || "").toLowerCase()) ? "fr" : "en"
   }
 
+  // Section 152: a verse read inside an announced range labels the whole
+  // span ("Psaume 23:1-6") while its text shows the verse itself, numbered.
+  function labelReference(payload) {
+    const r = payload && payload.readingRange
+    if (r && Number.isInteger(r.start) && Number.isInteger(r.end) && r.end > r.start) {
+      return { reference: Object.assign({}, payload.reference, { verse: r.start }), verseEnd: r.end }
+    }
+    return { reference: payload.reference, verseEnd: payload.verseEnd }
+  }
+
   // Innovation pass (ARCHITECTURE.md section 145): a detected verse RANGE shows as one
   // joined verse whose reference is the range's START; `verseEnd` on the payload turns
   // the reference line into "Book C:V-E" ("Jean 3:16-18"). Additive: a payload without
@@ -159,10 +169,11 @@
   // follows the same typographic rule as the verse text: English italic,
   // French upright. Two identical parts (two French translations) show once.
   function referenceParts(verse, primaryLanguage) {
-    const parts = [{ text: referenceText(verse.reference, primaryLanguage, verse.verseEnd), language: primaryLanguage }]
+    const label = labelReference(verse)
+    const parts = [{ text: referenceText(label.reference, primaryLanguage, label.verseEnd), language: primaryLanguage }]
     if (verse.secondary) {
       const language = languageOf(verse.secondary.translation)
-      const text = referenceText(verse.reference, language, verse.verseEnd)
+      const text = referenceText(label.reference, language, label.verseEnd)
       if (text !== parts[0].text) parts.push({ text, language })
     }
     return parts

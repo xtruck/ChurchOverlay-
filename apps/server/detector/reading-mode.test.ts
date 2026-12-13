@@ -61,3 +61,31 @@ test("ReadingModeTracker: supports lookahead of +2 verses if one verse is skippe
   assert.ok(skipped)
   assert.deepEqual(skipped.reference, { book: "john", chapter: 3, verse: 18 })
 })
+
+test("ReadingModeTracker (section 152): a verse read over several finals still advances", () => {
+  let now = 1_000_000
+  const tracker = new ReadingModeTracker(SAMPLE_BIBLE, { now: () => now })
+  tracker.lock({ book: "john", chapter: 3, verse: 16 })
+  assert.equal(tracker.matchNext("Dieu en effet"), null)
+  now += 4_000
+  const match = tracker.matchNext("n'a pas envoyé son Fils dans le monde pour qu'il juge le monde")
+  assert.ok(match)
+  assert.deepEqual(match.reference, { book: "john", chapter: 3, verse: 17 })
+})
+
+test("ReadingModeTracker (section 152): pooled finals expire, and an advance starts a fresh pool", () => {
+  let now = 1_000_000
+  const tracker = new ReadingModeTracker(SAMPLE_BIBLE, { now: () => now, poolWindowMs: 10_000 })
+  tracker.lock({ book: "john", chapter: 3, verse: 16 })
+  assert.equal(tracker.matchNext("Dieu en effet envoyé"), null)
+  now += 20_000
+  assert.equal(tracker.matchNext("son Fils dans le monde"), null, "the first piece is too old to count")
+})
+
+test("ReadingModeTracker (section 152): maxVerse bounds the follow to an announced range", () => {
+  const tracker = new ReadingModeTracker(SAMPLE_BIBLE, { now: () => 1_000_000 })
+  tracker.lock({ book: "john", chapter: 3, verse: 16 })
+  const reading18 = "Celui qui croit en lui n'est point jugé mais celui qui ne croit pas est déjà jugé au nom du Fils unique"
+  assert.equal(tracker.matchNext(reading18, { maxVerse: 17 }), null)
+  assert.deepEqual(tracker.getSnapshot().anchor, { book: "john", chapter: 3, verse: 16 }, "a refused match never moves the anchor")
+})
