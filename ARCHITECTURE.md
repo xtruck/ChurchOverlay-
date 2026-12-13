@@ -6966,6 +6966,25 @@ The owner asked for a local engine other than Deepgram and Groq that does not we
 - `apps/desktop/main/parakeet-installer.ts` downloads on demand, Windows x64 only: the two sherpa-onnx npm tarballs (about 9 MB, unpacked with a built-in tar reader that keeps only `package/` regular files and refuses paths leaving the target) and the four model files from a **pinned Hugging Face revision**. Every file is checked against the SHA-256 in `parakeet-manifest.ts`; a mismatch deletes the file and fails the install. Model downloads resume. The runtime is built in a staging folder and swapped in, so a cut install never leaves a half runtime.
 - Settings: `localAsrEngine` accepts `"parakeet"`; the dashboard's offline-backup card gets a third button. Parakeet has one model, so the Standard / More accurate choice is hidden for it.
 
+## 162. Windows 11 Title Bar and Mica (owner request, 2026-12-13)
+
+The owner finds the default Electron window dated ("on voit un fichier, affichage") and wants a Windows look. The menu bar was already removed (section 140); what was left was the white system title bar above the dark console.
+
+- `apps/desktop/main/windows-chrome.ts` (pure, tested): on Windows the operator window uses `titleBarStyle: "hidden"` with `titleBarOverlay`, so Windows still draws its own minimise / maximise / close buttons (Snap Layouts on maximise keep working) and the console's existing top bar (brand, ON AIR tally, language toggles, Ctrl+K search) becomes the title bar. On Windows 11 22H2+ (build 22621+) it also asks for `backgroundMaterial: "mica"` and a dark `nativeTheme`; older Windows keeps an opaque `#0b0e13` window. macOS and Linux are unchanged.
+- Main adds `?chrome=win` or `?chrome=win-mica` to the dashboard URL; `apps/desktop/renderer/window-chrome.js` (loaded in `<head>`, CSP-safe, no inline script) turns that into classes on `<html>` before the first paint. Any other value does nothing.
+- CSS (end of `dashboard.css`): the top bar is a drag region, every control in it is `no-drag`, its right padding follows `env(titlebar-area-*)` (138 px fallback) so nothing sits under the caption buttons. With Mica, only the frame (top bar and rail) is translucent, over 62% of `--bg`; the working area stays solid with a rounded top-left corner, so verse text and contrast ratios are unchanged. The first-run setup screen keeps a 52 px drag strip.
+- Screenshots: `docs/design/windows-titlebar-avant.png` / `-apres.png`, rendered from the real page in Electron on Linux. Linux cannot draw Mica or the Windows caption buttons, so in the "après" picture both are simulated.
+- **Not verified on Windows:** the exact look of Mica behind the frame, the transparent overlay colour (`rgba(0,0,0,0)`) on every Windows 11 build, and dragging with a touch screen. Fonts are unchanged (the bundled Vespers 2 fonts, not Segoe UI Variable), on purpose: the design system owns typography.
+
+## 163. Backgrounds Chosen by the Verse (Phase 2, owner request, 2026-12-13)
+
+The owner asked that the animated background follow what the verse is about (a verse about fire shows fire, a verse about repentance shows a matching scene), with a random mode as well.
+
+- **163.1 Two automatic modes** (`packages/contracts/overlay-style.ts`): `OVERLAY_AUTO_BACKGROUNDS = ["auto-theme", "auto-random"]` join the closed background enum. They are choices of the operator like any film; the server validates them with the same `oneOf`.
+- **163.2 Local, deterministic choice** (`apps/overlay/public/verse-theme.js`): 18 themes (fire, burning bush, spirit, dove, repentance, cross, communion, vine, harvest, shepherd, light, lamp, water, peace, creation, strength, hope, praise), each tied to one of the 15 filmed loops. A theme scores 3 when the reference is its classic chapter (Psalm 23, Psalm 51, Acts 2, Exodus 3, John 15…) and 1 per word of the verse (primary and secondary translation, French and English, accents folded) that starts with one of its stems; stems under 4 letters match whole words only, so "sin" never fires in "signe". No clear theme gives one of five calm neutral films. "auto-random" hashes the reference (FNV-1a) into the 15 films. Same verse, same film, so OBS, the hall screen and the preview agree. No model, no network.
+- **163.3 Overlay** (`apps/overlay/public/overlay.js`): `resolveAuto` turns an automatic id into the film of the last `verse:show` (rays of light before the first verse); `syncBackgrounds` reloads only when the resolved film changes, and reduced motion still shows the film's still frame.
+- **163.4 Clips still missing** for an exact match: rain or water washing (repentance now uses dawn mist), a storm at sea, praying hands, an open Bible, a crowd in worship. They can be added as new `film-*` loops (Pexels licence) and mapped in `THEMES`.
+
 ## 164. Reliability in a Live Service: Ghost Verses, Tongues, Noise (owner request, 2026-12-13)
 
 The owner reported three problems from real services: a noisy hall during prayer, speaking in tongues, and "ghost" verses. The worst one: he says "Psaume 18, le verset 1" then "le verset 10"; the screen shows 18:10, then about 15 s later goes back to 18:1 on its own.

@@ -1887,6 +1887,54 @@ header.topbar {
 .token-age { flex: 1; min-width: 0; font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .token-age-stale { color: var(--warn-text); font-weight: 600; }
 
+   Windows 11 title bar and Mica (ARCHITECTURE.md section 162)
+   Only active when main adds ?chrome=win or ?chrome=win-mica (Windows only).
+   The top bar becomes the title bar: empty space drags the window, every
+   control stays clickable, and the right edge leaves room for the system's
+   minimise / maximise / close buttons drawn by titleBarOverlay.
+   ========================================================================== */
+html.win-titlebar header.topbar {
+  -webkit-app-region: drag;
+  user-select: none;
+  min-height: 52px; /* = TITLE_BAR_HEIGHT in windows-chrome.ts */
+  /* Window Controls Overlay reports where the caption buttons are; 138px is
+     the width of the three Windows buttons if the env() values are missing. */
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + var(--space-4));
+}
+html.win-titlebar header.topbar :is(button, a, input, select, label, .segmented, .global-tally) {
+  -webkit-app-region: no-drag;
+}
+/* Before the console appears (first-run setup), keep a strip to move the window by. */
+html.win-titlebar body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 52px;
+  -webkit-app-region: drag;
+  pointer-events: none;
+}
+html.win-titlebar #app-shell { position: relative; }
+html.win-titlebar #config-recovery-banner { padding-right: 150px !important; }
+
+/* Mica: the window frame (title bar and rail) lets the desktop colour through,
+   softly; the working area stays solid so verses and buttons read exactly as
+   before. Contrast tokens are unchanged because text never sits on bare Mica:
+   the frame keeps 62% of --bg behind it. */
+html.win-mica,
+html.win-mica body { background: transparent; }
+html.win-mica .setup-screen { background: var(--bg); }
+html.win-mica header.topbar,
+html.win-mica .sidebar {
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+}
+html.win-mica .shell-content {
+  background: var(--bg);
+  border-top-left-radius: 10px;
+  border: 1px solid var(--border);
+  border-width: 1px 0 0 1px;
+}
+=======
 /* Section 160: mixing desk sound settings. */
 .media-audio-settings { margin-top: 8px; }
 .media-audio-settings > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
@@ -1895,3 +1943,5 @@ header.topbar {
 .media-audio-test-result { font-size: 12px; margin-top: 6px; }
 .media-audio-test-result[data-verdict="loop"], .media-audio-test-result[data-verdict="failed"] { color: var(--danger, #dc2626); }
 .media-audio-test-result[data-verdict="clean"] { color: var(--success, #16a34a); }
+
+/* ===================================================================

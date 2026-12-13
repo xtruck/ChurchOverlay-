@@ -225,18 +225,35 @@
   // filmed "film-*" loops; section 147.5 removed the drawn CSS scenes). The list mirrors the
   // contract's closed OVERLAY_BACKGROUNDS enum (duplicated here — no build
   // step, same precedent as CARD_DESIGNS).
-  const BACKGROUNDS = ["none", "nature", "film-burning-bush", "film-light-rays", "film-misty-mountain", "film-starry-sky", "film-bokeh-lights", "film-dawn-mist", "film-calm-sea", "film-bread-wine", "film-pentecost-flames", "film-grapes", "film-shepherd", "film-wheat-harvest", "film-oil-lamp", "film-doves", "film-cross-sunset"]
+  const BACKGROUNDS = ["none", "nature", "auto-theme", "auto-random", "film-burning-bush", "film-light-rays", "film-misty-mountain", "film-starry-sky", "film-bokeh-lights", "film-dawn-mist", "film-calm-sea", "film-bread-wine", "film-pentecost-flames", "film-grapes", "film-shepherd", "film-wheat-harvest", "film-oil-lamp", "film-doves", "film-cross-sunset"]
   const isVideoBackground = (id) => id === "nature" || id.indexOf("film-") === 0
   // Every video is a LOCAL file beside the page: the id comes from the closed
   // list above, so it can never point anywhere else.
   const videoFile = (id) => (id === "nature" ? "backgrounds/nature-loop.mp4" : "backgrounds/" + id + ".mp4")
   let styleBackground = "none"
   let galleryBackground = null // any valid id while the design gallery previews one
+  // Section 163: "auto-theme" and "auto-random" are resolved to one film for
+  // the verse on screen (verse-theme.js, local and deterministic). Before any
+  // verse, and when the helper is missing, a calm neutral film plays.
+  let autoVerse = null
+  const isAutoBackground = (id) => id === "auto-theme" || id === "auto-random"
+  function resolveAuto(id) {
+    if (!isAutoBackground(id)) return id
+    const themer = window.ChurchOverlayVerseTheme
+    if (!autoVerse || !themer || typeof themer.pickFilm !== "function") return "film-light-rays"
+    const film = themer.pickFilm(id, autoVerse)
+    return BACKGROUNDS.includes(film) && !isAutoBackground(film) ? film : "film-light-rays"
+  }
   function effectiveBackground() {
-    if (galleryBackground) return galleryBackground
-    if (styleBackground !== "none") return styleBackground
+    if (galleryBackground) return resolveAuto(galleryBackground)
+    if (styleBackground !== "none") return resolveAuto(styleBackground)
     if (natureBackgroundRequested) return "nature"
     return "none"
+  }
+  function noteVerseForBackground(verse) {
+    autoVerse = verse
+    const chosen = galleryBackground || styleBackground
+    if (isAutoBackground(chosen)) syncBackgrounds()
   }
 
   function unloadVideo() {
@@ -1090,6 +1107,7 @@
       // the message switch (media, announcements, outline) with it.
       // Ignore it and stay on the last good verse.
       if (message.type === "verse:show" && message.payload && message.payload.reference) {
+        noteVerseForBackground(message.payload)
         showVerse(message.payload)
       } else if (message.type === "verse:clear") {
         clearVerse()
