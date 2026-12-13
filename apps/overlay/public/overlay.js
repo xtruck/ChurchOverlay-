@@ -212,10 +212,10 @@
   // the design gallery's override, the operator's `overlay:style` choice, and
   // the legacy ?background=nature URL parameter (kept so existing OBS browser
   // sources keep working). One resolver drives the video layer (nature and the
-  // filmed "film-*" loops) and the CSS scene layers. The list mirrors the
+  // filmed "film-*" loops; section 147.5 removed the drawn CSS scenes). The list mirrors the
   // contract's closed OVERLAY_BACKGROUNDS enum (duplicated here — no build
   // step, same precedent as CARD_DESIGNS).
-  const BACKGROUNDS = ["none", "nature", "pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds", "film-burning-bush", "film-light-rays", "film-misty-mountain", "film-starry-sky", "film-bokeh-lights", "film-dawn-mist", "film-calm-sea", "film-bread-wine", "film-pentecost-flames", "film-grapes", "film-shepherd", "film-wheat-harvest", "film-oil-lamp", "film-doves", "film-cross-sunset"]
+  const BACKGROUNDS = ["none", "nature", "film-burning-bush", "film-light-rays", "film-misty-mountain", "film-starry-sky", "film-bokeh-lights", "film-dawn-mist", "film-calm-sea", "film-bread-wine", "film-pentecost-flames", "film-grapes", "film-shepherd", "film-wheat-harvest", "film-oil-lamp", "film-doves", "film-cross-sunset"]
   const isVideoBackground = (id) => id === "nature" || id.indexOf("film-") === 0
   // Every video is a LOCAL file beside the page: the id comes from the closed
   // list above, so it can never point anywhere else.
@@ -245,9 +245,6 @@
     const bg = effectiveBackground()
     const video = isVideoBackground(bg)
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    // Scenes: exactly one data-scene attribute, only ever a closed-list id.
-    if (bg !== "none" && !video) root.setAttribute("data-scene", bg)
-    else root.removeAttribute("data-scene")
     // "nature-background" is the VIDEO layer's switch (it predates the films):
     // it shows the backdrop, the lighter veil and the no-blur card rules.
     root.classList.toggle("nature-background", video)
@@ -659,7 +656,7 @@
     // Section 147: the operator's background choice (closed-list validated;
     // anything else keeps the plain palette gradient).
     styleBackground = BACKGROUNDS.includes(style.background) ? style.background : "none"
-    // Section 147.4: intensity (video/scene opacity) and veil (darkness over
+    // Section 147.4: intensity (video opacity) and veil (darkness over
     // it), clamped again here; anything not a finite number keeps the CSS default.
     const unit = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v) ? String(Math.min(hi, Math.max(lo, v))) : "")
     const intensity = unit(style.backgroundIntensity, 0.2, 1)
