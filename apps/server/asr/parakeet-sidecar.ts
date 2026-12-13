@@ -176,7 +176,9 @@ export function createHandler(getRecognizer: () => Recognizer | null) {
       if (!file) throw new Error("missing file field")
       send(res, 200, { text: transcribe(recognizer, wavToFloat32(file)) })
     } catch (error) {
-      send(res, 400, { error: error instanceof Error ? error.message : String(error) })
+      // The detail goes to stderr (the app's log), never into the HTTP answer (CodeQL js/stack-trace-exposure).
+      process.stderr.write(`parakeet: request refused: ${error instanceof Error ? error.message : String(error)}\n`)
+      send(res, 400, { error: "bad request" })
     }
   }
 }
