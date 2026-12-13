@@ -1,7 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, safeStorage, screen, shell } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, safeStorage, screen, shell, nativeTheme } from "electron"
 import { validateCustomBibleApiUrl } from "./custom-bible-url"
+import { dashboardQueryFor, windowOptionsFor, windowsChromeFor } from "./windows-chrome"
 import { randomBytes } from "node:crypto"
-import { cpus, networkInterfaces } from "node:os"
+import { cpus, networkInterfaces, release } from "node:os"
 import { join } from "node:path"
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import { startAppCore, type AppCoreHandle } from "../../server/core/app-core"
@@ -1056,8 +1057,14 @@ async function startServicesNow(config: AppConfig): Promise<StartedServices> {
   }
 }
 
+// ARCHITECTURE.md section 162: Windows title bar and Mica, decided once from the OS.
+const windowsChrome = windowsChromeFor(process.platform, release())
+
 function createDashboardWindow(): void {
+  // Dark Mica and dark caption buttons, matching the console (it has no light theme).
+  if (windowsChrome.titleBar) nativeTheme.themeSource = "dark"
   dashboardWindow = new BrowserWindow({
+    ...windowOptionsFor(windowsChrome),
     // ARCHITECTURE.md section 66, Phase 1: sized for the sidebar app shell
     // (each view gets the full window) rather than the old 3-column bento
     // grid this size was originally tuned for.
@@ -1156,7 +1163,8 @@ installProcessGuards({
 })
 
 function loadDashboard(win: BrowserWindow): void {
-  win.loadFile(join(REPO_ROOT, "apps", "desktop", "renderer", "index.html")).catch(() => {
+  const query = dashboardQueryFor(windowsChrome)
+  win.loadFile(join(REPO_ROOT, "apps", "desktop", "renderer", "index.html"), query ? { query } : undefined).catch(() => {
     // did-fail-load (watched below) already logged this and decides about a retry.
   })
 }
