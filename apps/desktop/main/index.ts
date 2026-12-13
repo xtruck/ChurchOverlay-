@@ -796,6 +796,19 @@ async function startServicesNow(config: AppConfig): Promise<StartedServices> {
     silenceGate: new SilenceGate({ threshold: getAudioProfileSettings(config.audioProfile).silenceThreshold, robust: true }),
     adaptiveGain: new AdaptiveGain({ enabled: config.autoGain ?? true }),
     transcriptionPolicy,
+    ...(config.mediaAudioRouting === undefined ? {} : { mediaAudioRouting: config.mediaAudioRouting }),
+    onMediaAudioRoutingChanged: (routing) => {
+      if (activeConfig) activeConfig = { ...activeConfig, mediaAudioRouting: routing }
+      getConfigStore()
+        .update((existing) => ({ ...existing, mediaAudioRouting: routing }))
+        .catch((err) => {
+          logger.error({
+            component: "main",
+            event: "media-audio-routing-persist-failed",
+            error: err instanceof Error ? err.message : String(err),
+          })
+        })
+    },
     onNoiseModeChanged: (mode) => {
       if (activeConfig) activeConfig = { ...activeConfig, noiseMode: mode }
       getConfigStore()

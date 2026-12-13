@@ -11,6 +11,7 @@ test("ACTION_REGISTRY: contains all registered actions including Phase 2 and inn
       "mic:stop",
       "asr:return-primary",
       "asr:noise-mode",
+      "media:audio-routing",
       "status:update",
       "transcript:partial",
       "transcript:final",

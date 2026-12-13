@@ -7318,3 +7318,67 @@ test("SF-09: a mic:start while the mic is already running changes nothing (no AS
     await f.app.stop()
   }
 })
+
+test("AppCore (section 152): media:audio-routing marks media:show audioByApp, holds transcription while a clip plays, and is persisted", async () => {
+  await withMediaLibrary(async (mediaLibrary, dir) => {
+    const source = join(dir, "clip.mp4")
+    await writeFile(source, fakeMediaBytes(source))
+    const cue = await mediaLibrary.import(source, "Chant", "video")
+    const asr = new FakeAsrProvider()
+    const persisted: unknown[] = []
+    const app = await startAppCore({
+      asr,
+      detector: new RegexDetector(),
+      index: new KnownValidVerseIndex(),
+      source: new StubVerseSource({}),
+      logger: silentLogger(),
+      port: 0,
+      tokens: TOKENS,
+      mediaLibrary,
+      silenceGate: new SilenceGate({ calibrationDurationMs: 10 }),
+      onMediaAudioRoutingChanged: (routing) => persisted.push(routing),
+    })
+    try {
+      const operator = await connect(app.wsServer.port, TOKENS.operatorToken)
+      const viewer = await connect(app.wsServer.port, TOKENS.viewerToken)
+      const shows: { audioByApp?: boolean }[] = []
+      const health: { mediaAudio?: { asrHeld: boolean } }[] = []
+      viewer.on("message", (data) => {
+        const message = JSON.parse(data.toString()) as WsMessage
+        if (message.type === "media:show") shows.push(message.payload as { audioByApp?: boolean })
+      })
+      operator.on("message", (data) => {
+        const message = JSON.parse(data.toString()) as WsMessage
+        if (message.type === "mic:health") health.push(message.payload as { mediaAudio?: { asrHeld: boolean } })
+      })
+      await startMicAndCalibrate(operator, asr)
+      const loud = (n: number) => encodeAudioFrame({ samples: Int16Array.from(new Array(160).fill(5000)), sampleRate: 16000, sequence: 1000 + n })
+
+      operator.send(JSON.stringify({ id: "01R1", type: "media:audio-routing", timestamp: Date.now(), payload: { byApp: true, holdAsrDuringMedia: true } }))
+      await waitFor(() => persisted.length === 1)
+      assert.deepEqual(persisted[0], { byApp: true, holdAsrDuringMedia: true })
+
+      operator.send(JSON.stringify({ id: "01R2", type: "media:select", timestamp: Date.now(), payload: { id: cue.id } }))
+      await waitFor(() => shows.length === 1)
+      assert.equal(shows[0]?.audioByApp, true, "overlays are told to stay silent")
+
+      const before = asr.sentFrames.length
+      for (let i = 0; i < 20; i++) operator.send(loud(i))
+      await waitFor(() => health.some((h) => h.mediaAudio?.asrHeld === true))
+      await new Promise((resolve) => setTimeout(resolve, 80))
+      assert.equal(asr.sentFrames.length, before, "nothing reaches transcription while the clip plays")
+
+      operator.send(JSON.stringify({ id: "01R3", type: "media:clear", timestamp: Date.now(), payload: null }))
+      for (let i = 20; i < 40; i++) operator.send(loud(i))
+      await waitFor(() => asr.sentFrames.length > before)
+
+      operator.send(JSON.stringify({ id: "01R4", type: "media:audio-routing", timestamp: Date.now(), payload: { byApp: "yes", holdAsrDuringMedia: true } }))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      assert.equal(persisted.length, 1, "a malformed routing is rejected by the registry")
+      operator.close()
+      viewer.close()
+    } finally {
+      await app.stop()
+    }
+  })
+})

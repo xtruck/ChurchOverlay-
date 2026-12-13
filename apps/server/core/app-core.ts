@@ -61,6 +61,7 @@ import { correctTranscription } from "../asr/transcription-corrector"
 import { screenTranscript } from "../asr/transcript-screen"
 import { MicDiagnostics } from "../audio/mic-diagnostics"
 import { TranscriptionPolicy, isNoiseMode } from "../asr/noise-mode"
+import { DEFAULT_MEDIA_AUDIO_ROUTING, MediaAsrHold, isMediaAudioRouting, type MediaAudioRouting } from "../media/media-audio-routing"
 import { postprocessTranscript } from "../asr/postprocess/pipeline"
 import { hasForeignScript, isLikelyThirdLatinLanguage } from "../asr/script-guard"
 import { EchoWatch, isMediaAudible, type EchoWarning } from "./echo-warning"
@@ -207,6 +208,10 @@ export type StartAppCoreOptions = {
   readonly transcriptionPolicy?: TranscriptionPolicy
   /** Called when the operator changes the noise mode, so the host can persist it. */
   readonly onNoiseModeChanged?: (mode: "normal" | "noisy" | "tongues") => void
+  /** Section 152: who plays media sound, and whether transcription pauses for it. Default: overlays play, no hold. */
+  readonly mediaAudioRouting?: MediaAudioRouting
+  /** Called when the operator changes media sound routing, so the host can persist it. */
+  readonly onMediaAudioRoutingChanged?: (routing: MediaAudioRouting) => void
   /**
    * Optional (ARCHITECTURE.md section 60) — when absent, media commands
    * are handled gracefully (logged, no-op) rather than crashing or being
@@ -505,6 +510,12 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
   const adaptiveGain = options.adaptiveGain ?? new AdaptiveGain()
   const transcriptionPolicy = options.transcriptionPolicy ?? new TranscriptionPolicy()
   silenceGate.setNoiseMode(transcriptionPolicy.mode)
+  // Section 152: media sound routing and the "hold transcription during media" switch.
+  let mediaAudioRouting: MediaAudioRouting = isMediaAudioRouting(options.mediaAudioRouting) ? options.mediaAudioRouting : DEFAULT_MEDIA_AUDIO_ROUTING
+  const mediaAsrHold = new MediaAsrHold()
+  /** Stamps the routing on every outgoing media:show, so each overlay copy knows whether to stay muted. */
+  const withAudioRouting = (payload: MediaShowPayload): MediaShowPayload =>
+    mediaAudioRouting.byApp ? { ...payload, audioByApp: true } : payload
   // Transcripts dropped by the text screen, by reason (diagnostics; logged on every drop).
   const screenDropCounts: Record<string, number> = {}
   const micDiagnostics = new MicDiagnostics()
@@ -834,7 +845,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
       if (posterCue) send({ id: generateUlid(), type: "poster:show", timestamp: Date.now(), payload: { cue: posterCue } })
       else send({ id: generateUlid(), type: "poster:clear", timestamp: Date.now(), payload: null })
       const payload = mediaPlayback.currentPayloadForSync()
-      if (payload) send({ id: generateUlid(), type: "media:show", timestamp: Date.now(), payload })
+      if (payload) send({ id: generateUlid(), type: "media:show", timestamp: Date.now(), payload: withAudioRouting(payload) })
       else send({ id: generateUlid(), type: "media:clear", timestamp: Date.now(), payload: null })
       const rundownState = rundownController.currentState()
       if (rundownState) send({ id: generateUlid(), type: "rundown:state", timestamp: Date.now(), payload: rundownState })
@@ -1435,7 +1446,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
       type: "media:show",
       timestamp: Date.now(),
       correlationId,
-      payload,
+      payload: withAudioRouting(payload),
     })
   }
 
@@ -1884,6 +1895,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
         ...snapshot,
         autoGain: adaptiveGain.isEnabled(),
         noiseMode: transcriptionPolicy.mode,
+        mediaAudio: { ...mediaAudioRouting, asrHeld: mediaAsrHold.isHeld() },
         gateThreshold: Math.round(silenceGate.getEffectiveThreshold()),
         noiseFloor: Math.round(silenceGate.getNoiseFloor()),
         dropsPerMinute: { screen: dropped.screen, segment: dropped.segment, language: dropped.language, offLanguage: dropped["off-language"] },
@@ -1991,7 +2003,20 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     // when the mic stops, below — an operator with a "nothing is being
     // detected" complaint can see whether frames were even reaching ASR.
     const wasCalibrating = silenceGate.isCalibrating()
-    const { forwarded, utteranceEnded, rms, speech } = silenceGate.process(frame)
+    const gate = silenceGate.process(frame)
+    const { rms, speech } = gate
+    // Section 152: while a video or song is audibly playing and the operator
+    // asked for it, nothing reaches transcription. The stall watchdog is told
+    // the frame was not forwarded, so a held clip never reads as a deaf engine.
+    const holdEdge = mediaAsrHold.update(mediaAudioRouting, isMediaAudible(mediaPlayback.currentPayloadForSync()))
+    if (holdEdge !== null) {
+      logger.info({ component: "app-core", event: holdEdge === "start" ? "asr.media-hold.start" : "asr.media-hold.end" })
+      broadcastMicHealth()
+    }
+    const held = mediaAsrHold.isHeld()
+    const forwarded = gate.forwarded && !held
+    // The words spoken just before the clip are flushed at once, not left waiting for the clip to end.
+    const utteranceEnded = gate.utteranceEnded || holdEdge === "start"
     stallWatchdog.noteAudioFrame(forwarded)
     // ARCHITECTURE.md section 76: the calibration-just-finished transition
     // is only observable here, as a side effect of process() — this is
@@ -2602,6 +2627,20 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
         verseLayout = layout
         onVerseLayoutChanged?.(layout)
         broadcastLayout(message.correlationId)
+        return
+      }
+
+      case "media:audio-routing": {
+        const routing = message.payload as unknown
+        if (!isMediaAudioRouting(routing)) return // the registry validates; this keeps the type honest
+        const byAppChanged = routing.byApp !== mediaAudioRouting.byApp
+        mediaAudioRouting = { byApp: routing.byApp, holdAsrDuringMedia: routing.holdAsrDuringMedia }
+        options.onMediaAudioRoutingChanged?.(mediaAudioRouting)
+        logger.info({ component: "app-core", event: "media.audio-routing", correlationId: message.correlationId, metadata: { ...mediaAudioRouting } })
+        // A clip already on air switches who plays it at once: every screen gets the new flag.
+        const onAir = mediaPlayback.currentPayloadForSync()
+        if (byAppChanged && onAir) broadcastMedia(onAir, message.correlationId)
+        broadcastMicHealth()
         return
       }
 

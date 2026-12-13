@@ -109,6 +109,11 @@ function isAsrNoiseModePayload(payload: unknown): payload is { readonly mode: "n
   return isPlainObject(payload) && Object.keys(payload).length === 1 && (payload.mode === "normal" || payload.mode === "noisy" || payload.mode === "tongues")
 }
 
+/** Section 152: exactly the two routing switches, both booleans. */
+function isMediaAudioRoutingPayload(payload: unknown): payload is { readonly byApp: boolean; readonly holdAsrDuringMedia: boolean } {
+  return isPlainObject(payload) && Object.keys(payload).length === 2 && typeof payload.byApp === "boolean" && typeof payload.holdAsrDuringMedia === "boolean"
+}
+
 function isNullPayload(payload: unknown): payload is null {
   return payload === null
 }
@@ -384,6 +389,7 @@ function isMediaPlaybackStatePayload(
 function isMediaShowPayload(payload: unknown): payload is MediaShowPayload {
   if (!isPlainObject(payload)) return false
   if (!isMediaCuePayload(payload.cue)) return false
+  if (payload.audioByApp !== undefined && typeof payload.audioByApp !== "boolean") return false
   return payload.playback === undefined || isMediaPlaybackStatePayload(payload.playback)
 }
 
@@ -863,6 +869,11 @@ export const ACTION_REGISTRY: Readonly<Record<WsCommandType | WsEventType, Actio
     kind: "command",
     allowedSenders: ["operator"],
     validatePayload: isAsrNoiseModePayload,
+  },
+  "media:audio-routing": {
+    kind: "command",
+    allowedSenders: ["operator"],
+    validatePayload: isMediaAudioRoutingPayload,
   },
   "mic:auto-gain": {
     kind: "command",

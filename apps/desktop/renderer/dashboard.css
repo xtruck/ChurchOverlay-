@@ -1877,3 +1877,12 @@ header.topbar {
    states, without ever blocking anything. */
 .token-age { flex: 1; min-width: 0; font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .token-age-stale { color: var(--warn-text); font-weight: 600; }
+
+/* Section 152: mixing desk sound settings. */
+.media-audio-settings { margin-top: 8px; }
+.media-audio-settings > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.media-audio-hint { font-size: 12px; opacity: 0.75; margin: 4px 0 8px; }
+.media-audio-held { font-size: 12px; color: var(--warning, #d97706); margin: 4px 0; }
+.media-audio-test-result { font-size: 12px; margin-top: 6px; }
+.media-audio-test-result[data-verdict="loop"], .media-audio-test-result[data-verdict="failed"] { color: var(--danger, #dc2626); }
+.media-audio-test-result[data-verdict="clean"] { color: var(--success, #16a34a); }

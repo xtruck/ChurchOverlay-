@@ -419,6 +419,20 @@
                 <input id="auto-gain-toggle" type="checkbox" class="switch" checked />
               </label>
               <label class="switch-row" for="noise-mode-select" data-i18n-title="micHealth.noiseHint" title=""><span data-i18n="micHealth.noiseMode">Noisy room / tongues</span><select id="noise-mode-select"><option value="normal" data-i18n="micHealth.noiseNormal">Normal</option><option value="noisy" data-i18n="micHealth.noiseLoud">Loud room (band, crowd)</option><option value="tongues" data-i18n="micHealth.noiseTongues">Speaking in tongues</option></select></label>
+              <!-- Section 152: desk feed in, media sound out to the desk. -->
+              <details id="media-audio-settings" class="media-audio-settings">
+                <summary data-i18n="mediaAudio.title">Mixing desk sound</summary>
+                <p class="media-audio-hint" data-i18n="mediaAudio.hint">Send the PC a desk AUX without the PC's own channel (mix-minus). Then media sound goes out once, and the app never hears itself.</p>
+                <label class="switch-row" for="media-audio-input"><span data-i18n="mediaAudio.input">Input (desk or microphone)</span><select id="media-audio-input"></select></label>
+                <label class="switch-row" for="media-audio-line"><span data-i18n="mediaAudio.line">Line feed from the desk</span><input id="media-audio-line" type="checkbox" class="switch" /></label>
+                <label class="switch-row" for="media-audio-channel"><span data-i18n="mediaAudio.channel">Channel to transcribe</span><select id="media-audio-channel"><option value="left" data-i18n="mediaAudio.channelLeft">Input 1 (left)</option><option value="right" data-i18n="mediaAudio.channelRight">Input 2 (right)</option><option value="mix" data-i18n="mediaAudio.channelMix">Both mixed</option></select></label>
+                <label class="switch-row" for="media-audio-by-app"><span data-i18n="mediaAudio.byApp">Play video and song sound from this PC</span><input id="media-audio-by-app" type="checkbox" class="switch" /></label>
+                <label id="media-audio-output-row" class="switch-row" for="media-audio-output" hidden><span data-i18n="mediaAudio.output">Output to the desk</span><select id="media-audio-output"></select></label>
+                <label class="switch-row" for="media-audio-hold-asr"><span data-i18n="mediaAudio.holdAsr">Pause transcription while media plays</span><input id="media-audio-hold-asr" type="checkbox" class="switch" /></label>
+                <div id="media-audio-held" class="media-audio-held" role="status" hidden data-i18n="mediaAudio.held">Transcription paused: media is playing.</div>
+                <div class="btn-row"><button id="media-audio-test" type="button" class="btn-secondary btn-small" data-i18n="mediaAudio.test">Test for feedback</button></div>
+                <div id="media-audio-test-result" class="media-audio-test-result" role="status" aria-live="polite"></div>
+              </details>
               <div id="mic-diag" class="mic-diag" style="display: none">
                 <span id="mic-diag-stats"></span>
                 <span id="mic-diag-warn" role="alert"></span>
@@ -1426,6 +1440,7 @@
   <script src="./i18n.js"></script>
   <script src="./audio-stream.js"></script>
   <script src="./mic-capture-guard.js"></script>
+  <script src="./media-audio-out.js"></script>
   <script src="./brand-accent.js"></script>
   <script src="./parse-reference.js"></script>
   <script src="./reference-format.js"></script>
