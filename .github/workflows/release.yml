@@ -101,6 +101,20 @@ jobs:
           key: electron-dl-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: electron-dl-${{ runner.os }}-
 
+      # Section 165: the local engine (Parakeet, about 680 MB) ships inside the
+      # installer so the offline backup works from the first service. Same
+      # pinned URLs and SHA-256 checks as the in-app download.
+      - name: Bundle the local transcription engine
+        shell: pwsh
+        run: |
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            node dist/scripts/bundle-parakeet.js build/parakeet
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Write-Host "Parakeet bundle failed (attempt $attempt of 3), retrying in 20 s..."
+            Start-Sleep -Seconds 20
+          }
+          exit 1
+
       - name: Build the installer
         # electron-builder auto-detects a "vX.Y.Z" tag and tries to publish
         # a GitHub Release itself, which needs GH_TOKEN and fails the build

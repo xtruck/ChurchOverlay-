@@ -7000,3 +7000,28 @@ The owner reported three problems from real services: a noisy hall during prayer
 - Detection runs only on final transcripts, never on partials (`passesTranscriptGate`).
 - `screenTranscript` (`asr/transcript-screen.ts`) with the noise modes normal / noisy / tongues (`noise-mode.ts`) drops implausible words, syllable loops and repetitions before detection; off-language text is dropped (section 129); the auto-display guard keeps a 90 s duplicate cooldown and a 15 s pause after a manual change.
 - **Not verified:** none of this was measured on a recording of the owner's church. A noise-reduction stage in front of the transcription is considered in section 165 under the 8 GB, no-GPU budget.
+
+## 165. The Local Engine Ships in the Installer; an 8 GB, No-GPU PC (owner request, 2026-12-13)
+
+The owner asked that the local features work straight after installing the app, with the cloud kept for speed, and that the app run on a CPU-only PC with 8 GB of RAM.
+
+### 165.1 What ships
+- The release workflow runs `scripts/bundle-parakeet.ts` before electron-builder. It reuses `ParakeetInstaller` (same pinned URLs, same SHA-256 checks, same `engine.json` marker) to fill `build/parakeet`, and electron-builder copies it to `resources/parakeet` (`extraResources`). Development builds and builds without that folder behave exactly as before.
+- At start, `getParakeetInstaller()` uses the bundled copy when its status is `ready` (read-only, under Program Files) and otherwise the copy downloaded into the user's data (section 161). Nothing is downloaded at service start.
+- **Measured here:** the bundle is 695 MB on disk (runtime 24 MB, int8 model 671 MB) and 446 MB once compressed with LZMA (xz -9), which is what NSIS's maximum compression uses. The installer therefore grows by roughly 450 MB, and the installed app by roughly 700 MB. The model host (huggingface.co) is unreachable from the build container, so the files used for this measurement came from the earlier benchmark; their four SHA-256 match the manifest.
+
+### 165.2 Defaults (`local-engine-defaults.ts`)
+- An unset `localAsrEnabled` is **on** when the bundled engine is ready and the PC has at least 6 GiB of physical memory (`BUNDLED_ENGINE_MIN_RAM_BYTES`). A PC sold as 8 GB reports 7.7-7.9 GB and stays above; a 4 GB PC keeps the engine off until the operator turns it on.
+- An unset `localAsrEngine` is `parakeet` when the bundled engine is ready, else `whisper.cpp` as before. An explicit operator choice always wins.
+- The strategy stays cloud-first: Deepgram or Groq carry the speech while the internet works, Parakeet takes over on a failure and the chain returns to the cloud by itself (section 115). The engine is warmed at service start so the switch has no load delay.
+
+### 165.3 Memory budget on 8 GB without a GPU
+- Parakeet holds about 0.9-1.2 GB while it runs (section 161.1, measured) and uses half the logical cores at most (section 139).
+- The Electron main and GPU processes measured about 0.25 GB at start in the build container (no dashboard window open, Linux); the server core measured 61 MB resident in dry-run. With the dashboard and overlay windows the app is expected around 0.6-0.9 GB without the local engine and 1.6-2.1 GB with it. **Not measured on Windows or on the owner's PC.**
+- Windows 11 itself uses about 3-3.5 GB and OBS 0.4-1 GB, which leaves about 1.5-2.5 GB free on an 8 GB PC with everything open. That fits; a 4 GB PC does not, hence the threshold above.
+
+### 165.4 Noise and the repositories considered (measured where possible)
+- **Noise, measured here.** Parakeet on a 30 s French clip mixed with pink noise plus a held three-note chord: the transcript stays right at 10, 5 and 0 dB signal-to-noise. Running the sherpa-onnx GTCRN denoiser first (0.5 MB model, about 0.06 CPU-seconds per audio second) brought no gain and at 0 dB changed one word ("pays" became "vie"). It is therefore **not** put in front of the transcription. The noise was synthetic, not a recording of a church; the decision should be revisited with a real recording.
+- Kept in the app: sherpa-onnx (Parakeet, now shipped), whisper.cpp (light fallback, smaller download), electron-builder (packaging and now the bundled engine). OBS control (section 137) and the offline vector proposer (section 142.5) already cover what obs-websocket-js and transformers.js + sqlite-vec would add.
+- Left out for the 8 GB, no-GPU target: Ollama (a local language model needs several GB on its own; AI notes stay on the cloud option), WhisperLiveKit and Argos Translate (Python stacks, heavy beside Parakeet), MediaPipe person cut-out (continuous camera processing competes with OBS for the CPU), transformers.js embeddings (200-400 MB more memory for what section 142.5 already does).
+- Not now, by owner decision or pending a check: DeepFilterNet (licence not identified), Chatterbox (French not confirmed), Grandi NDI (owner will test NDI later), Silero VAD and GTCRN (cheap and available in the shipped runtime, but no measured need yet), Rive, Mediabunny, Tone.js (no feature waiting on them), electron-vite (a build-tool migration with no user-visible gain).
