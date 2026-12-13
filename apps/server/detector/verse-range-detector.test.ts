@@ -89,3 +89,22 @@ test("VerseRangeDetector: a range and a single never double-fire for the same nu
   assert.deepEqual(singles.detect(text), [])
   assert.deepEqual(detector.detectRanges(text).length, 1)
 })
+
+// Section 152 (owner request): the spoken French shapes that repeat the
+// keyword before the end verse were missed, so only the start verse showed.
+for (const text of [
+  "Psaume 23 du verset 1 au verset 6",
+  "Psaume 23, verset 1 jusqu'au verset 6",
+  "Psaume 23, les versets 1 à 6",
+  "Psaume 23, le verset 1 à 6",
+  "Psalm 23 verse 1 to verse 6",
+]) {
+  test(`VerseRangeDetector (section 152): ${text}`, () => {
+    const detector = new VerseRangeDetector()
+    assert.deepEqual(detector.detectRanges(text), [{ book: "psalm", chapter: 23, startVerse: 1, endVerse: 6 }])
+  })
+}
+
+test("VerseRangeDetector (section 152): 'verset 16 et verset 18' names two verses, never the span 16-18", () => {
+  assert.deepEqual(new VerseRangeDetector().detectRanges("Jean 3 verset 16 et verset 18"), [])
+})

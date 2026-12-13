@@ -518,7 +518,7 @@ test("AppCore: verse:override with a reference that resolves broadcasts verse:sh
   }
 })
 
-test("AppCore: verse:override with a typed range (verseEnd) broadcasts ONE joined verse:show through the same guarded path as a detected range", async () => {
+test("AppCore: verse:override with a typed range (verseEnd) shows its first verse, numbered and labelled with the span (section 152)", async () => {
   // Section 146 (frontend pass): "Jean 3:16-18" typed into the operator box
   // is the manual twin of a detected spoken range (section 145) — one
   // joined verse with bracketed numbers and the additive verseEnd, never a
@@ -554,8 +554,8 @@ test("AppCore: verse:override with a typed range (verseEnd) broadcasts ONE joine
     const shown = message.payload as VerseShowPayload & { verseEnd?: number }
     assert.equal(shown.trigger, "override")
     assert.deepEqual(shown.reference, { book: "john", chapter: 3, verse: 16 })
-    assert.equal(shown.verseEnd, 18)
-    assert.equal(shown.text, "[16] text of verse 16 [17] text of verse 17 [18] text of verse 18")
+    assert.deepEqual(shown.readingRange, { start: 16, end: 18 })
+    assert.equal(shown.text, "[16] text of verse 16")
     operatorSocket.close()
     viewerSocket.close()
   } finally {
@@ -598,8 +598,8 @@ test("AppCore: a typed range end clamps to the last contiguous known-valid verse
       )
     })
     assert.ok(clamped.verse)
-    assert.equal(clamped.verse.verseEnd, 36, "the end clamps to the chapter's real verse count")
-    assert.equal((clamped.verse.text.match(/\[\d+\]/g) ?? []).length, 7, "verses 30..36 join")
+    assert.deepEqual(clamped.verse.readingRange, { start: 30, end: 36 }, "the end clamps to the chapter's real verse count")
+    assert.equal(clamped.verse.text, "[30] john text 30")
 
     const capped = await new Promise<{ seq: number; reference: VerseReference; verse: Verse | null }>((resolve) => {
       let sawStale = false
@@ -619,7 +619,7 @@ test("AppCore: a typed range end clamps to the last contiguous known-valid verse
       void sawStale
     })
     assert.ok(capped.verse)
-    assert.equal(capped.verse.verseEnd, 12, "one typed line can never exceed MAX_RANGE_VERSES")
+    assert.deepEqual(capped.verse.readingRange, { start: 1, end: 12 }, "one typed line can never exceed MAX_RANGE_VERSES")
     operatorSocket.close()
   } finally {
     await app.stop()
@@ -7318,6 +7318,76 @@ test("SF-09: a mic:start while the mic is already running changes nothing (no AS
     await f.app.stop()
   }
 })
+
+// Section 152 (owner request): an announced range is read verse by verse. The
+// screen opens on the first verse, numbered, under the whole span's label, and
+// follows the preacher's reading to the next verse WITHOUT the global Reading
+// Mode toggle, never past the range's end.
+test("AppCore (section 152): a range follows the reading verse by verse, numbered, and stops at its end", async () => {
+  const psalm23 = {
+    "1": "L'Éternel est mon berger: je ne manquerai de rien.",
+    "2": "Il me fait reposer dans de verts pâturages, Il me dirige près des eaux paisibles.",
+    "3": "Il restaure mon âme, Il me conduit dans les sentiers de la justice, A cause de son nom.",
+    "4": "Quand je marche dans la vallée de l'ombre de la mort, Je ne crains aucun mal, car tu es avec moi: Ta houlette et ton bâton me rassurent.",
+  }
+  const byReference: Record<string, Verse> = {}
+  for (const [verse, text] of Object.entries(psalm23)) {
+    byReference[`psalm:23:${verse}`] = makeVerse({ book: "psalm", chapter: 23, verse: Number(verse) }, text)
+  }
+  const asr = new FakeAsrProvider()
+  const app = await startAppCore({
+    asr,
+    detector: new RegexDetector(),
+    index: new KnownValidVerseIndex(),
+    source: new ReferenceStubSource(byReference),
+    logger: silentLogger(),
+    port: 0,
+    tokens: TOKENS,
+    readingModeTracker: new ReadingModeTracker({ psaumes: { "23": psalm23 } }),
+    readingModeEnabled: false,
+  })
+  try {
+    const viewer = await connect(app.wsServer.port, TOKENS.viewerToken)
+    const operator = await connect(app.wsServer.port, TOKENS.operatorToken)
+    const shown: (VerseShowPayload & { readingRange?: { start: number; end: number } })[] = []
+    viewer.on("message", (raw) => {
+      const msg = JSON.parse(raw.toString()) as WsMessage
+      if (msg.type === "verse:show") shown.push(msg.payload as VerseShowPayload)
+    })
+
+    operator.send(JSON.stringify({ id: "01A", type: "verse:override", timestamp: Date.now(), payload: { book: "psalm", chapter: 23, verse: 1, verseEnd: 3 } }))
+    await waitFor(() => shown.length === 1)
+    assert.deepEqual(shown[0]!.reference, { book: "psalm", chapter: 23, verse: 1 })
+    assert.deepEqual(shown[0]!.readingRange, { start: 1, end: 3 })
+    assert.equal(shown[0]!.text, "[1] L'Éternel est mon berger: je ne manquerai de rien.")
+
+    let sequence = 0
+    const final = (text: string) =>
+      asr.emitTranscript({ id: `01F${sequence}`, correlationId: `01C${sequence}`, sequence: ++sequence, text, state: "final", timestamp: Date.now() })
+
+    // Verse 2 read in two pieces: neither half alone is enough, together they are.
+    final("Il me fait reposer")
+    final("dans de verts pâturages il me dirige près des eaux paisibles")
+    await waitFor(() => shown.length === 2)
+    assert.deepEqual(shown[1]!.reference, { book: "psalm", chapter: 23, verse: 2 })
+    assert.deepEqual(shown[1]!.readingRange, { start: 1, end: 3 })
+    assert.equal(shown[1]!.text, "[2] Il me fait reposer dans de verts pâturages, Il me dirige près des eaux paisibles.")
+
+    final("Il restaure mon âme il me conduit dans les sentiers de la justice à cause de son nom")
+    await waitFor(() => shown.length === 3)
+    assert.deepEqual(shown[2]!.reference, { book: "psalm", chapter: 23, verse: 3 })
+    assert.equal(shown[2]!.text.startsWith("[3] "), true)
+
+    // Verse 4 is past the announced end: reading it never moves the screen.
+    final("Quand je marche dans la vallée de l'ombre de la mort je ne crains aucun mal car tu es avec moi")
+    await new Promise((r) => setTimeout(r, 80))
+    assert.equal(shown.length, 3)
+
+    viewer.close()
+    operator.close()
+  } finally {
+    await app.stop()
+  }
 
 test("AppCore (section 160): media:audio-routing marks media:show audioByApp, holds transcription while a clip plays, and is persisted", async () => {
   await withMediaLibrary(async (mediaLibrary, dir) => {

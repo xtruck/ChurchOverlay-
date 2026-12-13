@@ -22,4 +22,12 @@
  *
  * Kept as a string (not a regex literal) so both files interpolate it.
  */
-export const RANGE_TAIL = String.raw`\s*(?:jusqu[''’]\s*)?(?:[-–—]|à|au|aux|et|and|to|till|until|through|thru)[\s'’]*`
+// Owner request (2026-12-13, section 152): a spoken range very often repeats
+// the keyword before the end verse — "verset 1 jusqu'au verset 10", "du
+// verset 1 au verset 10", "verse 1 to verse 10". Before this, the repeated
+// "verset" broke the tail, so the single pattern matched the START verse
+// alone and the overlay showed "Psaume 23:1" for a ten-verse reading. The
+// repeated keyword is accepted only after a directional conjunction (à, au,
+// jusqu'à, to, through...), NEVER after "et/and": "verset 16 et verset 18"
+// names two verses, not the span 16-18, and keeps its old behaviour.
+export const RANGE_TAIL = String.raw`\s*(?:(?:jusqu[''’]\s*)?(?:[-–—]|à|au|aux|to|till|until|through|thru)[\s'’]*(?:(?:le\s+|the\s+)?(?:versets?|verses?)[\s,]+)?|(?:jusqu[''’]\s*)?(?:et|and)[\s'’]*)`

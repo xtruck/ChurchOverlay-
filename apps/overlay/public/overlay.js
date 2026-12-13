@@ -141,6 +141,16 @@
     return FRENCH_TRANSLATIONS.has(String(translation || "").toLowerCase()) ? "fr" : "en"
   }
 
+  // Section 152: a verse read inside an announced range labels the whole
+  // span ("Psaume 23:1-6") while its text shows the verse itself, numbered.
+  function labelReference(payload) {
+    const r = payload && payload.readingRange
+    if (r && Number.isInteger(r.start) && Number.isInteger(r.end) && r.end > r.start) {
+      return { reference: Object.assign({}, payload.reference, { verse: r.start }), verseEnd: r.end }
+    }
+    return { reference: payload.reference, verseEnd: payload.verseEnd }
+  }
+
   // Innovation pass (ARCHITECTURE.md section 145): a detected verse RANGE shows as one
   // joined verse whose reference is the range's START; `verseEnd` on the payload turns
   // the reference line into "Book C:V-E" ("Jean 3:16-18"). Additive: a payload without
@@ -158,10 +168,11 @@
   // follows the same typographic rule as the verse text: English italic,
   // French upright. Two identical parts (two French translations) show once.
   function referenceParts(verse, primaryLanguage) {
-    const parts = [{ text: referenceText(verse.reference, primaryLanguage, verse.verseEnd), language: primaryLanguage }]
+    const label = labelReference(verse)
+    const parts = [{ text: referenceText(label.reference, primaryLanguage, label.verseEnd), language: primaryLanguage }]
     if (verse.secondary) {
       const language = languageOf(verse.secondary.translation)
-      const text = referenceText(verse.reference, language, verse.verseEnd)
+      const text = referenceText(label.reference, language, label.verseEnd)
       if (text !== parts[0].text) parts.push({ text, language })
     }
     return parts
@@ -211,10 +222,10 @@
   // the design gallery's override, the operator's `overlay:style` choice, and
   // the legacy ?background=nature URL parameter (kept so existing OBS browser
   // sources keep working). One resolver drives the video layer (nature and the
-  // filmed "film-*" loops) and the CSS scene layers. The list mirrors the
+  // filmed "film-*" loops; section 147.5 removed the drawn CSS scenes). The list mirrors the
   // contract's closed OVERLAY_BACKGROUNDS enum (duplicated here — no build
   // step, same precedent as CARD_DESIGNS).
-  const BACKGROUNDS = ["none", "nature", "pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds", "film-burning-bush", "film-light-rays", "film-misty-mountain", "film-starry-sky", "film-bokeh-lights", "film-dawn-mist", "film-calm-sea", "film-bread-wine", "film-pentecost-flames", "film-grapes", "film-shepherd", "film-wheat-harvest", "film-oil-lamp", "film-doves", "film-cross-sunset"]
+  const BACKGROUNDS = ["none", "nature", "film-burning-bush", "film-light-rays", "film-misty-mountain", "film-starry-sky", "film-bokeh-lights", "film-dawn-mist", "film-calm-sea", "film-bread-wine", "film-pentecost-flames", "film-grapes", "film-shepherd", "film-wheat-harvest", "film-oil-lamp", "film-doves", "film-cross-sunset"]
   const isVideoBackground = (id) => id === "nature" || id.indexOf("film-") === 0
   // Every video is a LOCAL file beside the page: the id comes from the closed
   // list above, so it can never point anywhere else.
@@ -244,9 +255,6 @@
     const bg = effectiveBackground()
     const video = isVideoBackground(bg)
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    // Scenes: exactly one data-scene attribute, only ever a closed-list id.
-    if (bg !== "none" && !video) root.setAttribute("data-scene", bg)
-    else root.removeAttribute("data-scene")
     // "nature-background" is the VIDEO layer's switch (it predates the films):
     // it shows the backdrop, the lighter veil and the no-blur card rules.
     root.classList.toggle("nature-background", video)
@@ -658,7 +666,7 @@
     // Section 147: the operator's background choice (closed-list validated;
     // anything else keeps the plain palette gradient).
     styleBackground = BACKGROUNDS.includes(style.background) ? style.background : "none"
-    // Section 147.4: intensity (video/scene opacity) and veil (darkness over
+    // Section 147.4: intensity (video opacity) and veil (darkness over
     // it), clamped again here; anything not a finite number keeps the CSS default.
     const unit = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v) ? String(Math.min(hi, Math.max(lo, v))) : "")
     const intensity = unit(style.backgroundIntensity, 0.2, 1)

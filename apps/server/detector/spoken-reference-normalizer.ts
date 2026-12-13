@@ -296,7 +296,10 @@ function foldPreservingLength(text: string): string {
  * would have exposed "Allons" and silently rejected a real command (caught
  * by that test before it shipped).
  */
-const VERSE_KEYWORD_PREPOSITION = /(?<!\p{L})(?:au|aux|à|a|at|in)\s+(?=(?:versets?|verses?)(?!\p{L}))/giu
+// Section 152: a preposition right after a VERSE number is the range
+// conjunction of "verset 1 au verset 10" / "verset 1 jusqu'au verset 10",
+// not a lead-in; it stays so RANGE_TAIL can join the two numbers.
+const VERSE_KEYWORD_PREPOSITION = /(?<!\p{L})(?<!(?:versets?|verses?)[\s,]+\d{1,3}[\s,]*(?:jusqu['’]\s*)?)(?:au|aux|à|a|at|in)\s+(?=(?:versets?|verses?)(?!\p{L}))/giu
 
 /**
  * Ordinals that name a chapter/verse *position* ("Jean chapitre premier",

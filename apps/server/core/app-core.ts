@@ -52,7 +52,7 @@ import { SilenceGate } from "../audio/silence-gate"
 import { ChurchOverlayWsServer, type ServerTokens, type WsClientLatencySnapshot } from "../ws/server"
 import { resolveTranscriptVerses } from "./resolve-transcript-verses"
 import { resolveVerse, resolveVerseDetailed, translationIdFor, type VerseLookupFailure } from "../verse/resolve-verse"
-import { resolveVerseRange } from "../verse/resolve-verse-range"
+import { resolveVerseRange, withReadingRange } from "../verse/resolve-verse-range"
 import { MAX_RANGE_VERSES } from "./detect-and-validate"
 import type { DetectedVerseRange } from "../detector/verse-range-detector"
 import { passesTranscriptGate } from "./transcript-gate"
@@ -613,6 +613,29 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
   // verse" after an operator's manual override continues from wherever
   // the operator pointed, the least-surprising default.
   let currentVersePosition: VerseReference | null = null
+  /**
+   * Section 152: the announced range being read verse by verse ("Psaume 23,
+   * versets 1 à 6"). Set when a range's verse is SHOWN; every later verse
+   * shown inside it (Reading Mode follow, "next verse", the operator) keeps
+   * the range label and its number; a verse outside it, a clear or a new
+   * range ends it.
+   */
+  let activeReadingRange: { book: string; chapter: number; start: number; end: number } | null = null
+  function inActiveReadingRange(reference: VerseReference): boolean {
+    return (
+      activeReadingRange !== null &&
+      reference.book === activeReadingRange.book &&
+      reference.chapter === activeReadingRange.chapter &&
+      reference.verse >= activeReadingRange.start &&
+      reference.verse <= activeReadingRange.end
+    )
+  }
+  /** A verse of the active range, labelled and numbered; anything else unchanged. */
+  function decorateForReadingRange(verse: Verse): Verse {
+    if (verse.readingRange || verse.verseEnd !== undefined || !activeReadingRange) return verse
+    if (!inActiveReadingRange(verse.reference)) return verse
+    return withReadingRange(verse, activeReadingRange.start, activeReadingRange.end)
+  }
   // The chapter the speaker just ANNOUNCED ("Dans Esaïe 4, le verset 8" names Isaiah 4), kept so a bare
   // "verset N" resolves against it instead of against whatever verse was last displayed (which would
   // show a verse of the wrong book). Bounded by a short lifetime and dropped as soon as any verse is
@@ -938,6 +961,10 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
   })
 
   function showVerse(verse: Verse, trigger: VerseTrigger, correlationId?: string, highlight?: string): void {
+    verse = decorateForReadingRange(verse)
+    activeReadingRange = verse.readingRange
+      ? { book: verse.reference.book, chapter: verse.reference.chapter, start: verse.readingRange.start, end: verse.readingRange.end }
+      : null
     // The operator (override, navigation, rundown) took control: whatever is
     // detected next is intentional, never an interpreter's echo.
     if (trigger !== "detected") {
@@ -1007,6 +1034,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
 
   function clearVerse(correlationId?: string): void {
     currentVersePosition = null
+    activeReadingRange = null
     options.readingModeTracker?.clear()
     announcedChapter = null
     lastShownVerse = null
@@ -1412,6 +1440,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
   }
 
   function broadcastPendingVerse(verse: Verse, correlationId?: string): void {
+    verse = decorateForReadingRange(verse)
     // A suggestion (quote, repair, inferred volume, AI) that takes the slot means no detection is waiting any more.
     if ((verse as Verse & { origin?: string }).origin !== undefined) suggestionArbiter.clearDetectedWaiting()
     pendingVerse = verse
@@ -2927,9 +2956,22 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     broadcastPendingVerse({ ...verse, origin: "quote" } as Verse, transcript.correlationId)
   }
 
+  /**
+   * Section 152: a range on screen that still has verses to read. The
+   * preacher announced the span, so following it needs no global Reading
+   * Mode toggle: the next verse is shown as the preacher reads it (auto
+   * mode) or offered for approval (review mode), and never past the end.
+   */
+  function readingRangeToFollow(): { readonly end: number } | null {
+    if (!activeReadingRange || !currentVersePosition) return null
+    if (!inActiveReadingRange(currentVersePosition) || currentVersePosition.verse >= activeReadingRange.end) return null
+    return { end: activeReadingRange.end }
+  }
+
   async function followReadingMode(transcript: TranscriptResult): Promise<boolean> {
-    if (!readingModeEnabled || !options.readingModeTracker) return false
-    const match = options.readingModeTracker.matchNext(transcript.text)
+    const rangeFollow = readingRangeToFollow()
+    if ((!readingModeEnabled && !rangeFollow) || !options.readingModeTracker) return false
+    const match = options.readingModeTracker.matchNext(transcript.text, rangeFollow ? { maxVerse: rangeFollow.end } : {})
     if (!match || !index.exists(match.reference)) return false
     const verse = await resolveVerse(match.reference, source, cache, circuitBreaker, translationIdFor(source), logger)
     if (!verse) return false
@@ -2937,9 +2979,9 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
       component: "app-core",
       event: "reading-mode.matched",
       correlationId: transcript.correlationId,
-      metadata: { reference: suggestionKey(match.reference), overlap: match.overlap, autoShow: readingModeAutoShow },
+      metadata: { reference: suggestionKey(match.reference), overlap: match.overlap, autoShow: readingModeAutoShow, inRange: rangeFollow !== null },
     })
-    if (readingModeAutoShow && verseConfirmationMode === "auto") {
+    if ((rangeFollow !== null || readingModeAutoShow) && verseConfirmationMode === "auto") {
       broadcastVerse(verse, "navigation", transcript.correlationId)
     } else {
       broadcastPendingVerse({ ...verse, origin: "quote" } as Verse, transcript.correlationId)
@@ -3465,7 +3507,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     if (passesTranscriptGate(transcript) && validatedRefs.length === 0 && navCommands.length === 0) {
       const runSmartOffline = async (): Promise<void> => {
         let handledByReading = false
-        if (readingModeEnabled && options.readingModeTracker) {
+        if ((readingModeEnabled || readingRangeToFollow() !== null) && options.readingModeTracker) {
           try {
             handledByReading = await followReadingMode(transcript)
           } catch (err) {

@@ -26,6 +26,14 @@ export const DEFAULT_READING_IDLE_TIMEOUT_MS = 180_000
 export const DEFAULT_READING_MIN_OVERLAP = 0.4
 export const DEFAULT_READING_MIN_MATCHED_WORDS = 3
 export const DEFAULT_READING_LOOKAHEAD = 2
+/**
+ * Section 152: a long verse is often split over two or three ASR finals, and
+ * no single chunk then reaches the overlap threshold. The finals heard since
+ * the last lock/advance are pooled for this long (and at most
+ * MAX_PENDING_FINALS of them), so a verse read in pieces still advances.
+ */
+export const DEFAULT_READING_POOL_WINDOW_MS = 25_000
+const MAX_PENDING_FINALS = 3
 
 const STOPWORDS = new Set([
   // French
@@ -45,6 +53,7 @@ export type ReadingModeOptions = {
   readonly minOverlap?: number
   readonly minMatchedWords?: number
   readonly lookaheadVerses?: number
+  readonly poolWindowMs?: number
   readonly now?: () => number
 }
 
@@ -76,9 +85,11 @@ export class ReadingModeTracker {
   private readonly minMatchedWords: number
   private readonly lookaheadVerses: number
   private readonly now: () => number
+  private readonly poolWindowMs: number
 
   private anchor: VerseReference | null = null
   private lastActivityAt = 0
+  private pendingFinals: { readonly at: number; readonly tokens: Set<string> }[] = []
 
   constructor(
     private readonly data: OfflineBibleData,
@@ -88,6 +99,7 @@ export class ReadingModeTracker {
     this.minOverlap = options.minOverlap ?? DEFAULT_READING_MIN_OVERLAP
     this.minMatchedWords = options.minMatchedWords ?? DEFAULT_READING_MIN_MATCHED_WORDS
     this.lookaheadVerses = Math.max(1, Math.min(5, options.lookaheadVerses ?? DEFAULT_READING_LOOKAHEAD))
+    this.poolWindowMs = Math.max(0, options.poolWindowMs ?? DEFAULT_READING_POOL_WINDOW_MS)
     this.now = options.now ?? (() => Date.now())
   }
 
@@ -95,12 +107,14 @@ export class ReadingModeTracker {
   lock(reference: VerseReference): void {
     this.anchor = { book: reference.book, chapter: reference.chapter, verse: reference.verse }
     this.lastActivityAt = this.now()
+    this.pendingFinals = []
   }
 
   /** Disarm reading follow (e.g., on verse:clear). */
   clear(): void {
     this.anchor = null
     this.lastActivityAt = 0
+    this.pendingFinals = []
   }
 
   getSnapshot(): ReadingModeSnapshot {
@@ -117,11 +131,18 @@ export class ReadingModeTracker {
    * Evaluate a FINAL transcript against the next verses of the locked chapter.
    * Never call with partial transcripts (AGENTS.md section 8).
    */
-  matchNext(finalTranscript: string): ReadingModeMatch | null {
+  matchNext(finalTranscript: string, limits: { readonly maxVerse?: number } = {}): ReadingModeMatch | null {
     const snap = this.getSnapshot()
     if (!snap.active || !snap.anchor) return null
 
-    const spoken = contentTokens(finalTranscript)
+    // Pool this final with the recent ones heard since the last lock/advance
+    // (section 152), so a verse read across several finals still matches.
+    const at = this.now()
+    this.pendingFinals = this.pendingFinals.filter((entry) => at - entry.at <= this.poolWindowMs)
+    this.pendingFinals.push({ at, tokens: contentTokens(finalTranscript) })
+    if (this.pendingFinals.length > MAX_PENDING_FINALS) this.pendingFinals.shift()
+    const spoken = new Set<string>()
+    for (const entry of this.pendingFinals) for (const token of entry.tokens) spoken.add(token)
     if (spoken.size < this.minMatchedWords) return null
 
     const bookKey = OFFLINE_BIBLE_BOOK_KEYS[snap.anchor.book]
@@ -132,6 +153,9 @@ export class ReadingModeTracker {
     let best: ReadingModeMatch | null = null
     for (let delta = 1; delta <= this.lookaheadVerses; delta++) {
       const nextVerseNum = snap.anchor.verse + delta
+      // Section 152: an announced range bounds the follow — reading on past
+      // its last verse never advances the screen out of the range.
+      if (limits.maxVerse !== undefined && nextVerseNum > limits.maxVerse) break
       const verseText = chapterMap[String(nextVerseNum)]
       if (!verseText) continue
 
@@ -158,6 +182,7 @@ export class ReadingModeTracker {
     if (best) {
       this.anchor = { ...best.reference }
       this.lastActivityAt = this.now()
+      this.pendingFinals = []
     }
     return best
   }
