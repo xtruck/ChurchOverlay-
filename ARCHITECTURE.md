@@ -6916,17 +6916,17 @@ Owner explicitly approved both the in-scope production hardening items (151.1–
 - **151.8 On-Demand Release Update Checker** (`apps/desktop/main/update-checker.ts`): operator-triggered GitHub Releases SemVer check with URL prefix allowlist (`https://github.com/xtruck/ChurchOverlay-/releases/`).
 - **151.9 Automated Overlay & Live Output Regression Suite** (`apps/server/overlay/output-regression.test.ts`): deterministic VM-backed DOM execution tests for `overlay.js`, `verse-motion.js`, and `live.js`.
 
-## 153. Parakeet: a Third Local Transcription Engine (owner request, 2026-12-13)
+## 161. Parakeet: a Third Local Transcription Engine (owner request, 2026-12-13)
 
 The owner asked for a local engine other than Deepgram and Groq that does not weigh on the app. Section 139 showed that whisper.cpp `base` on a typical laptop cannot be both light and faster than speech (20-30 CPU-seconds per decode, real-time factor 1.2-3.1 on short sentences, weak accuracy). This section adds **NVIDIA Parakeet TDT 0.6B v3** (multilingual, French included, punctuation and capitals) through **sherpa-onnx** (k2-fsa, Apache-2.0, actively maintained) as a third choice beside whisper.cpp and faster-whisper. Nothing changes for an operator who does not pick it; cloud-first stays the default.
 
-### 153.1 Why Parakeet
+### 161.1 Why Parakeet
 - It is a transducer, not an encoder-decoder: it does not pad every chunk to a 30 s window and does not hallucinate on silence the way Whisper does.
 - Measured in the build container (4 cores, Linux, sherpa-onnx-node 2.0.4, int8 model, 2 threads), on sherpa-onnx's own French test clip resampled to 16 kHz: a 5 s clip decodes in **0.47 s (real-time factor 0.09, about 0.9 CPU-seconds)**, a 30 s clip in 2.7 s (RTF 0.09, 5.4 CPU-seconds). The transcript was exact, with punctuation. Through the sidecar's HTTP contract end to end: 0.62 s.
 - Costs: the model loads in about 2 s and the process holds **about 0.9-1.2 GB of memory** while it runs. The download is about 680 MB once.
 - **Not verified:** the container's CPU is not the owner's laptop, so the figures must be repeated on the i5-8365U of section 139 before the dashboard recommends Parakeet as offline-first. faster-whisper could not be measured here (the model host was unreachable from the build container), so the three-way comparison is still open. Accuracy on a real preacher with church noise, and on African French accents, is not measured yet.
 
-### 153.2 How it runs
+### 161.2 How it runs
 - `apps/server/asr/parakeet-sidecar.ts` is a small HTTP server that speaks **the same contract as whisper-server** (`GET /health`, multipart `POST /inference` returning `{text}`), bound to `127.0.0.1` only, 16 kHz mono 16-bit WAV only, body capped. `LocalWhisperProvider` and `WhisperServerProcess` are reused unchanged: same batching, overload report, restart and failover (sections 139-141).
 - It runs in an **Electron utility process** (`apps/desktop/main/utility-process-spawn.ts`, injected as `spawnImpl`). The RunAsNode fuse stays off (section 149); the utility process is a sandbox-free Node child that can load the native addon, with no Python and no extra executable.
 - `apps/desktop/main/parakeet-installer.ts` downloads on demand, Windows x64 only: the two sherpa-onnx npm tarballs (about 9 MB, unpacked with a built-in tar reader that keeps only `package/` regular files and refuses paths leaving the target) and the four model files from a **pinned Hugging Face revision**. Every file is checked against the SHA-256 in `parakeet-manifest.ts`; a mismatch deletes the file and fails the install. Model downloads resume. The runtime is built in a staging folder and swapped in, so a cut install never leaves a half runtime.
