@@ -415,3 +415,58 @@ test("settle: an operator Clear during the window is logged as verse.settle-drop
     await app.stop()
   }
 })
+
+// Section 164.1: the owner's report. "Psaume 1, verset 1 … Psaume 1, verset 10": the screen shows 1:10,
+// then ~15 s later a late copy of "verset 1" brought 1:1 back by itself.
+test("section 164.1: a late 'verset 1' after the screen moved to verse 10 is offered, never shown", () =>
+  run(async ({ asr, shown, pending, clock }) => {
+    // Psalm 1 has 6 verses, so the replay uses Psalm 18 (50 verses), where "verset 1" can still grow.
+    asr.say("Psaume 18, le verset 1")
+    await flushEvents()
+    asr.say("0")
+    await flushEvents()
+    clock.tick(SETTLE_MS + 50)
+    await flushEvents()
+    assert.deepEqual(shown, ["psalm 18:10"], "the truncated 18:1 never reaches the overlay")
+    clock.tick(15_000)
+    asr.say("le verset 1")
+    await flushEvents()
+    clock.tick(SETTLE_MS + 50)
+    await flushEvents()
+    assert.deepEqual(shown, ["psalm 18:10"], `18:1 came back on its own: ${shown.join(", ")}`)
+    assert.ok(pending.includes("psalm 18:1"), "it waits for the operator instead")
+  }))
+
+test("section 164.1: self-correction in one breath shows the corrected verse, and the first one stays off screen afterwards", () =>
+  run(async ({ asr, shown, clock }) => {
+    asr.say("Psaume 23 verset 1, euh pardon, Psaume 23 verset 4")
+    await flushEvents()
+    clock.tick(SETTLE_MS + 50)
+    await flushEvents()
+    assert.equal(shown[shown.length - 1], "psalm 23:4")
+    const before = shown.length
+    clock.tick(12_000)
+    asr.say("Psaume 23 verset 1")
+    await flushEvents()
+    clock.tick(SETTLE_MS + 50)
+    await flushEvents()
+    assert.equal(shown.length, before, `an older reference replaced the newer one: ${shown.join(", ")}`)
+  }))
+
+test("section 164.1: 'verset suivant' and a brand-new reference still show at once", () =>
+  run(async ({ asr, shown, clock }) => {
+    asr.say("Psaume 1 verset 2")
+    await flushEvents()
+    clock.tick(SETTLE_MS + 50)
+    await flushEvents()
+    asr.say("verset suivant")
+    await flushEvents()
+    clock.tick(SETTLE_MS + 50)
+    await flushEvents()
+    assert.equal(shown[shown.length - 1], "psalm 1:3")
+    asr.say("Romains 8 verset 28")
+    await flushEvents()
+    clock.tick(SETTLE_MS + 50)
+    await flushEvents()
+    assert.equal(shown[shown.length - 1], "romans 8:28")
+  }))
