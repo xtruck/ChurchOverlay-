@@ -119,10 +119,12 @@ export type AppConfig = {
   readonly autoGain?: boolean
   /** Transcript strictness for loud rooms and speaking in tongues (server/asr/noise-mode.ts). Absent → "normal". */
   readonly noiseMode?: "normal" | "noisy" | "tongues"
+  /** Section 160: who plays media sound and whether transcription pauses for it. Absent → overlays play, no hold. */
+  readonly mediaAudioRouting?: { readonly byApp: boolean; readonly holdAsrDuringMedia: boolean }
   /** Offline whisper.cpp engine as the last fallback. Absent → off (it is a download). */
   readonly localAsrEnabled?: boolean
   readonly localAsrModel?: "base" | "small"
-  readonly localAsrEngine?: "whisper.cpp" | "faster-whisper"
+  readonly localAsrEngine?: "whisper.cpp" | "faster-whisper" | "parakeet"
   /**
    * ARCHITECTURE.md section 107 — always present after decode() (defaults
    * to "ls1910", the sole French translation before this existed, same
@@ -232,6 +234,7 @@ const KNOWN_STORED_FIELDS: ReadonlySet<string> = new Set([
   "aiProvider",
   "autoGain",
   "noiseMode",
+  "mediaAudioRouting",
   "localAsrEnabled",
   "localAsrModel",
   "localAsrEngine",
@@ -482,6 +485,7 @@ export class ConfigStore {
       ...(config.aiProvider === undefined ? {} : { aiProvider: config.aiProvider }),
       ...(config.autoGain === undefined ? {} : { autoGain: config.autoGain }),
       ...(config.noiseMode === undefined ? {} : { noiseMode: config.noiseMode }),
+      ...(config.mediaAudioRouting === undefined ? {} : { mediaAudioRouting: { byApp: config.mediaAudioRouting.byApp, holdAsrDuringMedia: config.mediaAudioRouting.holdAsrDuringMedia } }),
       ...(config.localAsrEnabled === undefined ? {} : { localAsrEnabled: config.localAsrEnabled }),
       ...(config.localAsrModel === undefined ? {} : { localAsrModel: config.localAsrModel }),
       ...(config.localAsrEngine === undefined ? {} : { localAsrEngine: config.localAsrEngine }),
@@ -580,6 +584,7 @@ export class ConfigStore {
       aiProvider,
       autoGain,
       noiseMode,
+      mediaAudioRouting,
       localAsrEnabled,
       localAsrModel,
       localAsrEngine,
@@ -706,6 +711,7 @@ export class ConfigStore {
 
     const mic = microphoneId === null || typeof microphoneId === "string" ? microphoneId : bad("microphoneId")
     const noise = oneOf("noiseMode", noiseMode, ["normal", "noisy", "tongues"] as const)
+    const routing = mediaAudioRouting === undefined ? undefined : isMediaAudioRoutingShape(mediaAudioRouting) ? { byApp: mediaAudioRouting.byApp, holdAsrDuringMedia: mediaAudioRouting.holdAsrDuringMedia } : bad("mediaAudioRouting")
     const url = text("customBibleApiUrl", customBibleApiUrl)
     const safeUrl = url !== undefined && !url.startsWith("https://") ? bad("customBibleApiUrl") : url
 
@@ -721,7 +727,7 @@ export class ConfigStore {
     const gain = bool("autoGain", autoGain)
     const localEnabled = bool("localAsrEnabled", localAsrEnabled)
     const localModel = oneOf("localAsrModel", localAsrModel, ["base", "small"] as const)
-    const localEngine = oneOf("localAsrEngine", localAsrEngine, ["whisper.cpp", "faster-whisper"] as const)
+    const localEngine = oneOf("localAsrEngine", localAsrEngine, ["whisper.cpp", "faster-whisper", "parakeet"] as const)
     const warningAck = bool("allowPhoneRemoteWarningAck", stored.allowPhoneRemoteWarningAck)
     const operatorGeneratedAt = text("operatorTokenGeneratedAt", stored.operatorTokenGeneratedAt)
     const viewerGeneratedAt = text("viewerTokenGeneratedAt", stored.viewerTokenGeneratedAt)
@@ -759,6 +765,7 @@ export class ConfigStore {
       ...(provider === undefined ? {} : { aiProvider: provider }),
       ...(gain === undefined ? {} : { autoGain: gain }),
       ...(noise === undefined ? {} : { noiseMode: noise }),
+      ...(routing === undefined ? {} : { mediaAudioRouting: routing }),
       ...(localEnabled === undefined ? {} : { localAsrEnabled: localEnabled }),
       ...(localModel === undefined ? {} : { localAsrModel: localModel }),
       ...(localEngine === undefined ? {} : { localAsrEngine: localEngine }),
@@ -788,4 +795,11 @@ export class ConfigStore {
     }
     return { config, unreadable, extras, schemaVersion: version }
   }
+}
+
+/** Section 160: the persisted media sound routing is exactly two booleans. */
+function isMediaAudioRoutingShape(value: unknown): value is { byApp: boolean; holdAsrDuringMedia: boolean } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  return Object.keys(record).length === 2 && typeof record.byApp === "boolean" && typeof record.holdAsrDuringMedia === "boolean"
 }
