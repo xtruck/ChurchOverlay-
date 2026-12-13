@@ -6915,3 +6915,12 @@ Owner explicitly approved both the in-scope production hardening items (151.1–
 - **151.7 Loopback OSC & HTTP External Control** (`apps/server/control/external-control.ts`): opt-in (default OFF), strictly `127.0.0.1`, UDP OSC 1.0 + token-authenticated HTTP (`timingSafeEqual`), closed command whitelist delegating to `AppCore`.
 - **151.8 On-Demand Release Update Checker** (`apps/desktop/main/update-checker.ts`): operator-triggered GitHub Releases SemVer check with URL prefix allowlist (`https://github.com/xtruck/ChurchOverlay-/releases/`).
 - **151.9 Automated Overlay & Live Output Regression Suite** (`apps/server/overlay/output-regression.test.ts`): deterministic VM-backed DOM execution tests for `overlay.js`, `verse-motion.js`, and `live.js`.
+
+## 153. Settings Grouped by Theme (Phase 2 maintenance, owner request, 2026-12-13)
+
+The owner asked for a Settings screen he can understand at a glance. The thirteen cards used to sit in one flat grid in the order they were built.
+
+- **153.1 Six themed groups** (`apps/desktop/renderer/index.html`): Listening and transcription (transcription strategy, offline backup, reading follow and glossary), Bibles and translations (French translation, imported Bibles, English online source), On-screen display, AI assistants, Connections (OBS overlay, OBS scenes, phone remote, Stream Deck/Companion), and Before the service and upkeep (pre-service check, logs, updates). Each group is a `<section>` with a title and a one-line hint, holding its own `.settings-grid`. Every card and control keeps its id, so `dashboard.js` is unchanged apart from 153.2.
+- **153.2 Jump bar** (`apps/desktop/renderer/dashboard.js`, `dashboard.css`): a sticky row of buttons scrolls to a group with `scrollIntoView` (instant under `prefers-reduced-motion`). Buttons rather than `#hash` links, so no in-page navigation reaches the window.
+- **153.3 Plainer labels** (`apps/desktop/renderer/i18n.js`): card titles and toggles that used internal terms ("Mode Lecture, Recherche Hors Ligne & Glossaire", "Point d'accès API Bible", "OSC UDP & API HTTP", "pré-culte") now say what they do, in both languages. No setting key, default or behaviour changed.
+- **153.4 Regression test** (`apps/desktop/renderer/settings-layout.test.ts`): every card sits in exactly one group, in the agreed order, and each jump button targets an existing group with the same title.

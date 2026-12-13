@@ -4600,6 +4600,17 @@
     button.addEventListener("click", () => showView(button.dataset.view))
   })
 
+  // ARCHITECTURE.md section 153: the Settings jump bar scrolls to a themed
+  // group. Buttons, not hash links, so no in-page navigation ever happens.
+  document.querySelectorAll("[data-settings-jump]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const group = document.getElementById(button.dataset.settingsJump)
+      if (!group) return
+      const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      group.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" })
+    })
+  })
+
   // ARCHITECTURE.md section 79: a persistent, cross-restart record of
   // every verse shown — this view answers "what have I shown across
   // every service, ever," aggregated client-side from the raw entries

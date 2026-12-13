@@ -1046,341 +1046,391 @@
           <div>
             <span class="eyebrow" data-i18n="settings.eyebrow">Preferences</span>
             <h2 class="view-title" data-i18n="settings.title">Settings</h2>
-            <p class="view-sub" data-i18n="settings.sub">Transcription, offline backup, display and remote access.</p>
+            <p class="view-sub" data-i18n="settings.sub">Grouped by theme: listening, Bible, display, AI, connections and upkeep.</p>
           </div>
         </div>
-        <div class="settings-grid">
-          <!-- Which provider carries live audio (server/asr/asr-strategy.ts). -->
-          <div class="card glass">
-            <div class="panel-head">
-              <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h1.5M7.5 8v8M11 5v14M14.5 8.5v7M18 10.5v3M20 12h.5"/></svg>
-              <h2 class="card-title" data-i18n="asrSettings.title">Transcription</h2>
-            </div>
-            <p class="settings-hint" data-i18n="asrSettings.hint">Streaming shows a verse the moment the speaker pauses. Batch waits for each chunk of audio. If the first provider fails, the other one takes over automatically.</p>
-            <div id="asr-strategy-toggle" class="segmented" role="group" data-i18n-aria-label="asrSettings.title">
-              <button type="button" data-asr-strategy="streaming-first" data-i18n="asrSettings.streamingFirst">Streaming first</button>
-              <button type="button" data-asr-strategy="batch-first" data-i18n="asrSettings.batchFirst">Batch first</button>
-              <button type="button" data-asr-strategy="offline-first" data-i18n="asrSettings.offlineFirst">Offline first</button>
-            </div>
-            <p id="asr-strategy-note" class="settings-hint settings-note"></p>
-          </div>
+        <!-- ARCHITECTURE.md section 153: the settings cards grouped by theme, with
+             a jump bar. Every card and control keeps its own id; only the order
+             and the group wrappers changed. -->
+        <nav class="settings-jump" data-i18n-aria-label="settingsGroup.jumpLabel" aria-label="Settings sections">
+          <button type="button" class="settings-jump-link" data-settings-jump="settings-group-listen" data-i18n="settingsGroup.listen.title">Listening and transcription</button>
+          <button type="button" class="settings-jump-link" data-settings-jump="settings-group-bible" data-i18n="settingsGroup.bible.title">Bibles and translations</button>
+          <button type="button" class="settings-jump-link" data-settings-jump="settings-group-display" data-i18n="settingsGroup.display.title">On-screen display</button>
+          <button type="button" class="settings-jump-link" data-settings-jump="settings-group-ai" data-i18n="settingsGroup.ai.title">AI assistants</button>
+          <button type="button" class="settings-jump-link" data-settings-jump="settings-group-connections" data-i18n="settingsGroup.connections.title">Connections</button>
+          <button type="button" class="settings-jump-link" data-settings-jump="settings-group-maintenance" data-i18n="settingsGroup.maintenance.title">Before the service and upkeep</button>
+        </nav>
 
-          <!-- Offline last resort: whisper.cpp downloaded on demand (never in the installer). -->
-          <div class="card glass" id="local-asr-card">
-            <div class="panel-head">
-              <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4M9 10h6"/></svg>
-              <h2 class="card-title" data-i18n="localAsr.title">Offline backup</h2>
-            </div>
-            <p class="settings-hint" data-i18n="localAsr.hint">If the internet drops, transcription continues on this computer. Slower and a little less accurate than the cloud, but the service keeps going.</p>
-            <div id="local-asr-engine-toggle" class="segmented" role="group" data-i18n-aria-label="localAsr.engineLabel">
-              <button type="button" data-local-engine="whisper.cpp" class="active" data-i18n="localAsr.engineCpp">Lightweight (whisper.cpp)</button>
-              <button type="button" data-local-engine="faster-whisper" data-i18n="localAsr.engineFw">Accurate (faster-whisper)</button>
-            </div>
-            <p id="local-asr-engine-hint" class="settings-hint settings-note" data-i18n="localAsr.engineHintCpp"></p>
-            <div id="local-asr-model-toggle" class="segmented" role="group" data-i18n-aria-label="localAsr.modelLabel">
-              <button type="button" data-local-model="base" class="active" data-i18n="localAsr.modelBase">Standard</button>
-              <button type="button" data-local-model="small" data-i18n="localAsr.modelSmall">More accurate</button>
-            </div>
-            <p id="local-asr-status" class="settings-hint settings-note" role="status"></p>
-            <progress id="local-asr-progress" max="1" value="0" style="display: none"></progress>
-            <div class="btn-row">
-              <button id="local-asr-install-btn" class="btn-secondary btn-small" data-i18n="localAsr.install">Download</button>
-            </div>
-            <label class="switch-row switch-row-spaced" for="local-asr-enabled">
-              <span data-i18n="localAsr.enable">Use as automatic backup</span>
-              <input id="local-asr-enabled" type="checkbox" class="switch" disabled />
-            </label>
+        <section id="settings-group-listen" class="settings-group" aria-labelledby="settings-group-listen-title">
+          <div class="settings-group-head">
+            <h3 id="settings-group-listen-title" class="settings-group-title" data-i18n="settingsGroup.listen.title">Listening and transcription</h3>
+            <p class="settings-group-hint" data-i18n="settingsGroup.listen.hint">How the app hears the sermon and recognises the verses that are read.</p>
           </div>
-
-          <!-- ARCHITECTURE.md production audit: the token-bearing OBS URL. -->
-          <div class="card glass">
-            <div class="panel-head">
-              <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12.5" rx="2.5"/><path d="M8.5 20.5h7M12 17v3.5"/></svg>
-              <h2 class="card-title" data-i18n="obs.title">OBS Overlay</h2>
+          <div class="settings-grid">
+            <!-- Which provider carries live audio (server/asr/asr-strategy.ts). -->
+            <div class="card glass">
+              <div class="panel-head">
+                <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h1.5M7.5 8v8M11 5v14M14.5 8.5v7M18 10.5v3M20 12h.5"/></svg>
+                <h2 class="card-title" data-i18n="asrSettings.title">Transcription</h2>
+              </div>
+              <p class="settings-hint" data-i18n="asrSettings.hint">Streaming shows a verse the moment the speaker pauses. Batch waits for each chunk of audio. If the first provider fails, the other one takes over automatically.</p>
+              <div id="asr-strategy-toggle" class="segmented" role="group" data-i18n-aria-label="asrSettings.title">
+                <button type="button" data-asr-strategy="streaming-first" data-i18n="asrSettings.streamingFirst">Streaming first</button>
+                <button type="button" data-asr-strategy="batch-first" data-i18n="asrSettings.batchFirst">Batch first</button>
+                <button type="button" data-asr-strategy="offline-first" data-i18n="asrSettings.offlineFirst">Offline first</button>
+              </div>
+              <p id="asr-strategy-note" class="settings-hint settings-note"></p>
             </div>
-            <p class="settings-hint" data-i18n="obs.hint">Paste this into OBS: Sources → + → Browser Source → URL.</p>
-            <label for="obs-url" data-i18n="obs.linkLabel">Overlay URL</label>
-            <div class="btn-row field-row">
-              <input id="obs-url" type="text" readonly />
-              <button id="obs-copy-btn" class="btn-secondary btn-small" data-i18n="obs.copyButton">Copy</button>
-            </div>
-            <!-- S-04: the viewer token rides in this URL — a rotation
-                 invalidates every overlay/stage/live link ever handed out,
-                 and the new URL must be re-pasted into OBS. -->
-            <div class="btn-row field-row">
-              <span id="obs-token-age" class="settings-hint token-age"></span>
-              <button id="obs-rotate-btn" class="btn-secondary btn-small" data-i18n="obs.rotateToken">Rotate viewer token</button>
-            </div>
-          </div>
-
-          <!-- ARCHITECTURE.md section 137: optional OBS Studio control over local obs-websocket v5. -->
-          <div class="card glass" id="obs-control-card">
-            <div class="panel-head">
-              <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9 12h6M12 9v6"/></svg>
-              <h2 class="card-title" data-i18n="obsControl.title">OBS Scene Control</h2>
-            </div>
-            <p class="settings-hint" data-i18n="obsControl.hint">Optional connection to OBS on this computer (127.0.0.1). Switches program scenes only — never starts or stops streaming or recording.</p>
-            <label class="switch-row" for="obs-control-enabled">
-              <span data-i18n="obsControl.enable">Connect to OBS</span>
-              <input id="obs-control-enabled" type="checkbox" class="switch" />
-            </label>
-            <div class="btn-row field-row">
-              <label for="obs-control-port" data-i18n="obsControl.portLabel">Port (127.0.0.1)</label>
-              <input id="obs-control-port" class="input-narrow" type="number" min="1" max="65535" value="4455" />
-            </div>
-            <label for="obs-control-password" data-i18n="obsControl.passwordLabel">WebSocket password (optional)</label>
-            <div class="btn-row field-row">
-              <input id="obs-control-password" type="password" autocomplete="off" data-i18n-placeholder="obsControl.passwordPlaceholder" />
-              <button id="obs-control-save-btn" type="button" class="btn-secondary btn-small" data-i18n="obsControl.saveConnect">Save &amp; connect</button>
-            </div>
-            <p id="obs-control-status" class="settings-hint settings-note" role="status"></p>
-            <p id="obs-control-error" class="settings-hint settings-note" role="alert" hidden></p>
-            <div id="obs-control-scenes-wrap" hidden>
-              <div class="settings-hint" data-i18n="obsControl.scenesLabel">OBS Scenes (click to switch live)</div>
-              <div id="obs-control-scenes" class="btn-row" style="flex-wrap: wrap; gap: 6px; margin-top: 6px;"></div>
-            </div>
-            <div id="obs-control-follow-wrap" style="margin-top: 12px;">
-              <label class="switch-row" for="obs-control-follow-enabled">
-                <span data-i18n="obsControl.followEnable">Auto scene follow (verses)</span>
-                <input id="obs-control-follow-enabled" type="checkbox" class="switch" />
+            <!-- Offline last resort: whisper.cpp downloaded on demand (never in the installer). -->
+            <div class="card glass" id="local-asr-card">
+              <div class="panel-head">
+                <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="11" rx="2"/><path d="M8 19.5h8M12 15.5v4M9 10h6"/></svg>
+                <h2 class="card-title" data-i18n="localAsr.title">Offline backup transcription</h2>
+              </div>
+              <p class="settings-hint" data-i18n="localAsr.hint">If the internet drops, transcription continues on this computer. Slower and a little less accurate than the cloud, but the service keeps going.</p>
+              <div id="local-asr-engine-toggle" class="segmented" role="group" data-i18n-aria-label="localAsr.engineLabel">
+                <button type="button" data-local-engine="whisper.cpp" class="active" data-i18n="localAsr.engineCpp">Lightweight (whisper.cpp)</button>
+                <button type="button" data-local-engine="faster-whisper" data-i18n="localAsr.engineFw">Accurate (faster-whisper)</button>
+              </div>
+              <p id="local-asr-engine-hint" class="settings-hint settings-note" data-i18n="localAsr.engineHintCpp"></p>
+              <div id="local-asr-model-toggle" class="segmented" role="group" data-i18n-aria-label="localAsr.modelLabel">
+                <button type="button" data-local-model="base" class="active" data-i18n="localAsr.modelBase">Standard</button>
+                <button type="button" data-local-model="small" data-i18n="localAsr.modelSmall">More accurate</button>
+              </div>
+              <p id="local-asr-status" class="settings-hint settings-note" role="status"></p>
+              <progress id="local-asr-progress" max="1" value="0" style="display: none"></progress>
+              <div class="btn-row">
+                <button id="local-asr-install-btn" class="btn-secondary btn-small" data-i18n="localAsr.install">Download</button>
+              </div>
+              <label class="switch-row switch-row-spaced" for="local-asr-enabled">
+                <span data-i18n="localAsr.enable">Use as automatic backup</span>
+                <input id="local-asr-enabled" type="checkbox" class="switch" disabled />
               </label>
-              <p class="settings-hint" data-i18n="obsControl.followHint">Optional (off by default). Switches to the verse scene when a verse appears, and back when cleared — unless you changed scene manually in OBS.</p>
-              <label for="obs-control-verse-scene" data-i18n="obsControl.verseSceneLabel">Scene when verse is shown</label>
-              <select id="obs-control-verse-scene"></select>
-              <label for="obs-control-normal-scene" data-i18n="obsControl.normalSceneLabel">Scene when cleared</label>
-              <select id="obs-control-normal-scene"></select>
             </div>
-          </div>
-
-          <!-- ARCHITECTURE.md section 82: how a shown verse appears. -->
-          <div class="card glass">
-            <div class="panel-head">
-              <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M6.5 15h11M6.5 12h7"/></svg>
-              <h2 class="card-title" data-i18n="verseLayout.title">Verse Display</h2>
-            </div>
-            <p class="settings-hint" data-i18n="verseLayout.hint">How a shown verse appears on the overlay.</p>
-            <div id="verse-layout-toggle" class="segmented" role="group" data-i18n-aria-label="a11y.verseLayout" data-i18n-title="a11y.verseLayout">
-              <button type="button" data-layout="fullscreen" class="active" data-i18n="verseLayout.fullscreen">Full Screen</button>
-              <button type="button" data-layout="lower-third" data-i18n="verseLayout.lowerThird">Lower Third</button>
-            </div>
-            <label for="poster-duration-input" class="label-spaced" data-i18n="verseLayout.posterDurationLabel">Poster/media auto-clear (minutes, blank = manual only)</label>
-            <div class="btn-row field-row">
-              <input id="poster-duration-input" class="input-narrow" type="number" min="0" step="0.5" placeholder="—" />
-              <button id="poster-duration-apply-btn" class="btn-secondary btn-small" data-i18n="verseLayout.posterDurationApply">Apply</button>
-            </div>
-          </div>
-
-          <!-- ARCHITECTURE.md sections 123-126: optional Anthropic features, each
-               a live toggle, all OFF by default. Disabled without an Anthropic key. -->
-          <div class="card glass" id="ai-assistants-card">
-            <div class="panel-head">
-              <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/></svg>
-              <h2 class="card-title" data-i18n="ai.title">AI assistants</h2>
-            </div>
-            <p class="settings-hint" data-i18n="ai.hint">Optional helpers. Only transcript text (never audio) is sent to the AI service you choose below. Everything they propose is checked like any other verse, and nothing is ever shown to the congregation without you.</p>
-            <div class="ai-feature-row">
-              <div class="ai-feature-text">
-                <div class="ai-feature-name" data-i18n="ai.provider.title">AI service</div>
-                <p class="settings-hint" id="ai-provider-note" data-i18n="ai.provider.hint">Free uses the Groq key you already have for transcription (a free plan with daily limits; smaller models, so fewer suggestions). Anthropic needs its own key and is more accurate.</p>
+            <!-- ARCHITECTURE.md section 142.1, 142.3 & 142.5: Reading Mode, Offline Vector & Church Glossary -->
+            <div class="card glass">
+              <div class="panel-head">
+                <h2 class="card-title" data-i18n="pro.smartDetectionTitle">Reading follow, suggestions and glossary</h2>
               </div>
-              <div id="ai-provider-toggle" class="segmented" role="group" data-i18n-aria-label="ai.provider.title" data-i18n-title="ai.provider.title">
-                <button type="button" data-ai-provider="groq" data-i18n="ai.provider.groq">Free (Groq)</button>
-                <button type="button" data-ai-provider="anthropic" data-i18n="ai.provider.anthropic">Anthropic</button>
-              </div>
-            </div>
-            <p id="ai-no-key-hint" class="settings-hint" data-i18n="ai.noKey" hidden>The chosen AI service has no API key. Paste an Anthropic key in the field below, or choose the free service (it uses the Groq key from setup).</p>
-            <div class="ai-feature-row">
-              <div class="ai-feature-text">
-                <div class="ai-feature-name" data-i18n="ai.key.title">Anthropic API key</div>
-                <p class="settings-hint" data-i18n="ai.key.hint">Stored encrypted on this computer. Saving restarts the services for a moment.</p>
-                <input id="ai-key-input" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" />
-              </div>
-              <div>
-                <button id="ai-key-save-btn" type="button" class="btn-secondary btn-small" data-i18n="ai.key.save">Save key</button>
-                <button id="ai-key-remove-btn" type="button" class="btn-secondary btn-small" data-i18n="ai.key.remove">Remove</button>
-              </div>
-            </div>
-            <div class="ai-feature-row">
-              <div class="ai-feature-text">
-                <div class="ai-feature-name" data-i18n="ai.groqKey.title">Groq API key</div>
-                <p class="settings-hint" data-i18n="ai.groqKey.hint">Also used for transcription. Replaces the saved key; saving restarts the services for a moment.</p>
-                <input id="ai-groq-key-input" type="password" placeholder="gsk_…" autocomplete="off" spellcheck="false" />
-              </div>
-              <div>
-                <button id="ai-groq-key-save-btn" type="button" class="btn-secondary btn-small" data-i18n="ai.key.save">Save key</button>
-              </div>
-            </div>
-            <div class="ai-feature-row">
-              <div class="ai-feature-text">
-                <div class="ai-feature-name" data-i18n="ai.status.title">Status</div>
-                <p id="ai-status-line" class="settings-hint" role="status"></p>
-              </div>
-              <div>
-                <button id="ai-test-btn" type="button" class="btn-secondary btn-small" data-i18n="ai.test.button">Test connection</button>
-              </div>
-            </div>
-            <div class="ai-feature-row">
-              <div class="ai-feature-text">
-                <div class="ai-feature-name" data-i18n="ai.cleanup.title">Smarter transcript cleanup</div>
-                <p class="settings-hint" data-i18n="ai.cleanup.hint">Corrects book names, numbers and accents in what was heard, then checks the result like any other reference. A reference found only this way waits for your approval.</p>
-              </div>
-              <div class="segmented ai-feature-toggle" data-ai-feature="transcriptCleanup" role="group" data-i18n-aria-label="ai.cleanup.title" data-i18n-title="ai.cleanup.title">
-                <button type="button" data-ai-enabled="off" class="active" data-i18n="sermonNotes.off">Off</button>
-                <button type="button" data-ai-enabled="on" data-i18n="sermonNotes.on">On</button>
-              </div>
-            </div>
-            <div class="ai-feature-row">
-              <div class="ai-feature-text">
-                <div class="ai-feature-name" data-i18n="ai.semantic.title">Verse suggestions from meaning</div>
-                <p class="settings-hint" data-i18n="ai.semantic.hint">When the preacher paraphrases a passage without naming it, proposes the verse. Always a suggestion waiting for your approval, never shown by itself.</p>
-              </div>
-              <div class="segmented ai-feature-toggle" data-ai-feature="semanticDetection" role="group" data-i18n-aria-label="ai.semantic.title" data-i18n-title="ai.semantic.title">
-                <button type="button" data-ai-enabled="off" class="active" data-i18n="sermonNotes.off">Off</button>
-                <button type="button" data-ai-enabled="on" data-i18n="sermonNotes.on">On</button>
-              </div>
-            </div>
-            <div class="ai-feature-row">
-              <div class="ai-feature-text">
-                <div class="ai-feature-name" data-i18n="ai.copilot.title">Live sermon copilot</div>
-                <p class="settings-hint" data-i18n="ai.copilot.hint">Every minute or so, suggests related verses and a key-point caption for you only, in the Activity and notes drawer. Nothing is ever shown to the congregation by itself.</p>
-              </div>
-              <div class="segmented ai-feature-toggle" data-ai-feature="sermonCopilot" role="group" data-i18n-aria-label="ai.copilot.title" data-i18n-title="ai.copilot.title">
-                <button type="button" data-ai-enabled="off" class="active" data-i18n="sermonNotes.off">Off</button>
-                <button type="button" data-ai-enabled="on" data-i18n="sermonNotes.on">On</button>
+              <label class="checkbox-row">
+                <input id="reading-mode-toggle" type="checkbox" />
+                <span data-i18n="pro.readingModeLabel">Follow the reading through the chapter (suggest the next verse as soon as it is read)</span>
+              </label>
+              <label class="checkbox-row">
+                <input id="reading-mode-autoshow-toggle" type="checkbox" />
+                <span data-i18n="pro.readingModeAutoShow">Show the next verse straight away (otherwise it waits for your approval)</span>
+              </label>
+              <label class="checkbox-row">
+                <input id="offline-vector-toggle" type="checkbox" />
+                <span data-i18n="pro.offlineVectorLabel">Offline verse suggestions by meaning (always wait for your approval)</span>
+              </label>
+              <label for="church-glossary-input" style="margin-top: 8px; display: block;" data-i18n="pro.glossaryLabel">Church glossary (names, series terms — comma or line separated)</label>
+              <textarea id="church-glossary-input" rows="2" style="width: 100%; margin-top: 4px;" data-i18n-placeholder="pro.glossaryPlaceholder"></textarea>
+              <div class="btn-row" style="margin-top: 6px;">
+                <button id="church-glossary-save-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.glossarySave">Save glossary</button>
+                <span id="church-glossary-status" class="settings-hint" role="status"></span>
               </div>
             </div>
           </div>
+        </section>
 
-          <!-- ARCHITECTURE.md section 107: which French Bible translation
-               verse lookups use. Live toggle, no restart (setFrenchSource()
-               hot-swaps the underlying source). -->
-          <div class="card glass">
-            <div class="panel-head">
-              <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h11.5A2.5 2.5 0 0 1 19 7v12.5H7.5A2.5 2.5 0 0 1 5 17z"/><path d="M5 17a2.5 2.5 0 0 1 2.5-2.5H19"/></svg>
-              <h2 class="card-title" data-i18n="frenchTranslation.title">French Translation</h2>
-            </div>
-            <p class="settings-hint" data-i18n="frenchTranslation.hint">Which French Bible translation verse lookups use. Both are public domain.</p>
-            <div id="french-translation-toggle" class="segmented" role="group" data-i18n-aria-label="a11y.frenchTranslation" data-i18n-title="a11y.frenchTranslation">
-              <button type="button" data-translation="ls1910" class="active" data-i18n="frenchTranslation.ls1910">Louis Segond (1910)</button>
-              <button type="button" data-translation="darby" data-i18n="frenchTranslation.darby">Darby</button>
-            </div>
+        <section id="settings-group-bible" class="settings-group" aria-labelledby="settings-group-bible-title">
+          <div class="settings-group-head">
+            <h3 id="settings-group-bible-title" class="settings-group-title" data-i18n="settingsGroup.bible.title">Bibles and translations</h3>
+            <p class="settings-group-hint" data-i18n="settingsGroup.bible.hint">Which Bible text is shown and where it comes from.</p>
           </div>
-
-          <!-- Custom Bible API endpoint (for churches running custom or local Bible servers) -->
-          <div class="card glass">
-            <div class="panel-head">
-              <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 4v16"/></svg>
-              <h2 class="card-title" data-i18n="bibleApi.title">Bible API Endpoint</h2>
+          <div class="settings-grid">
+            <!-- ARCHITECTURE.md section 107: which French Bible translation
+                 verse lookups use. Live toggle, no restart (setFrenchSource()
+                 hot-swaps the underlying source). -->
+            <div class="card glass">
+              <div class="panel-head">
+                <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h11.5A2.5 2.5 0 0 1 19 7v12.5H7.5A2.5 2.5 0 0 1 5 17z"/><path d="M5 17a2.5 2.5 0 0 1 2.5-2.5H19"/></svg>
+                <h2 class="card-title" data-i18n="frenchTranslation.title">French Bible translation</h2>
+              </div>
+              <p class="settings-hint" data-i18n="frenchTranslation.hint">Which French Bible translation verse lookups use. Both are public domain.</p>
+              <div id="french-translation-toggle" class="segmented" role="group" data-i18n-aria-label="a11y.frenchTranslation" data-i18n-title="a11y.frenchTranslation">
+                <button type="button" data-translation="ls1910" class="active" data-i18n="frenchTranslation.ls1910">Louis Segond (1910)</button>
+                <button type="button" data-translation="darby" data-i18n="frenchTranslation.darby">Darby</button>
+              </div>
             </div>
-            <p class="settings-hint" data-i18n="bibleApi.hint">Custom HTTPS endpoint for English Bible verses. Leave empty to use the default (bible-api.com).</p>
-            <label for="custom-bible-api-url" data-i18n="bibleApi.customUrlLabel">API Base URL</label>
-            <div class="btn-row field-row">
-              <input id="custom-bible-api-url" type="url" placeholder="https://bible-api.com" autocomplete="off" spellcheck="false" />
-              <button id="custom-bible-api-apply-btn" class="btn-secondary btn-small" data-i18n="bibleApi.apply">Apply</button>
+            <!-- ARCHITECTURE.md section 142.6: Multi-format local Bible importer -->
+            <div class="card glass">
+              <div class="panel-head">
+                <h2 class="card-title" data-i18n="pro.customBibleTitle">Imported Bibles</h2>
+              </div>
+              <p class="settings-hint" data-i18n="pro.customBibleHint">Import a Bible from a file (Zefania, OSIS, OpenSong or FreeShow/JSON). It stays on this computer.</p>
+              <div class="btn-row" style="margin-top: 6px;">
+                <button id="custom-bible-import-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.customBibleImport">Import Bible file…</button>
+                <span id="custom-bible-status" class="settings-hint" role="status"></span>
+              </div>
+              <div id="custom-bible-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 4px;"></div>
             </div>
-            <p id="custom-bible-api-status" class="settings-hint settings-note"></p>
-          </div>
-
-          <div class="card glass">
-            <div class="panel-head">
-              <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
-              <h2 class="card-title" data-i18n="remote.title">Phone Remote</h2>
-            </div>
-            <div id="remote-disabled" class="settings-hint" data-i18n="remote.disabled">Not enabled. Turn on "Allow a phone remote" during setup to use this.</div>
-            <div id="remote-enabled" style="display: none">
-              <label for="remote-url" data-i18n="remote.linkLabel">Open this link on a phone connected to the same WiFi</label>
+            <!-- Custom Bible API endpoint (for churches running custom or local Bible servers) -->
+            <div class="card glass">
+              <div class="panel-head">
+                <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 4v16"/></svg>
+                <h2 class="card-title" data-i18n="bibleApi.title">Online source for English verses</h2>
+              </div>
+              <p class="settings-hint" data-i18n="bibleApi.hint">Custom HTTPS endpoint for English Bible verses. Leave empty to use the default (bible-api.com).</p>
+              <label for="custom-bible-api-url" data-i18n="bibleApi.customUrlLabel">API Base URL</label>
               <div class="btn-row field-row">
-                <input id="remote-url" type="text" readonly />
-                <button id="remote-copy-btn" class="btn-secondary btn-small" data-i18n="remote.copyButton">Copy</button>
-                <button id="remote-qr-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.qrButton">QR</button>
+                <input id="custom-bible-api-url" type="url" placeholder="https://bible-api.com" autocomplete="off" spellcheck="false" />
+                <button id="custom-bible-api-apply-btn" class="btn-secondary btn-small" data-i18n="bibleApi.apply">Apply</button>
               </div>
-              <div id="remote-qr-box" style="margin-top: 8px; width: 148px; height: 148px; background: #fff; padding: 6px; border-radius: 8px;" hidden></div>
-              <!-- S-04: the operator token rides in this URL — anyone who
-                   captures it over an open WiFi controls the overlay. -->
+              <p id="custom-bible-api-status" class="settings-hint settings-note"></p>
+            </div>
+          </div>
+        </section>
+
+        <section id="settings-group-display" class="settings-group" aria-labelledby="settings-group-display-title">
+          <div class="settings-group-head">
+            <h3 id="settings-group-display-title" class="settings-group-title" data-i18n="settingsGroup.display.title">On-screen display</h3>
+            <p class="settings-group-hint" data-i18n="settingsGroup.display.hint">How a verse looks on the overlay.</p>
+          </div>
+          <div class="settings-grid">
+            <!-- ARCHITECTURE.md section 82: how a shown verse appears. -->
+            <div class="card glass">
+              <div class="panel-head">
+                <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M6.5 15h11M6.5 12h7"/></svg>
+                <h2 class="card-title" data-i18n="verseLayout.title">Verse Display</h2>
+              </div>
+              <p class="settings-hint" data-i18n="verseLayout.hint">How a shown verse appears on the overlay.</p>
+              <div id="verse-layout-toggle" class="segmented" role="group" data-i18n-aria-label="a11y.verseLayout" data-i18n-title="a11y.verseLayout">
+                <button type="button" data-layout="fullscreen" class="active" data-i18n="verseLayout.fullscreen">Full Screen</button>
+                <button type="button" data-layout="lower-third" data-i18n="verseLayout.lowerThird">Lower Third</button>
+              </div>
+              <label for="poster-duration-input" class="label-spaced" data-i18n="verseLayout.posterDurationLabel">Poster/media auto-clear (minutes, blank = manual only)</label>
               <div class="btn-row field-row">
-                <span id="remote-token-age" class="settings-hint token-age"></span>
-                <button id="remote-rotate-btn" class="btn-secondary btn-small" data-i18n="remote.rotateToken">Rotate remote token</button>
+                <input id="poster-duration-input" class="input-narrow" type="number" min="0" step="0.5" placeholder="—" />
+                <button id="poster-duration-apply-btn" class="btn-secondary btn-small" data-i18n="verseLayout.posterDurationApply">Apply</button>
               </div>
             </div>
-            <div id="remote-no-lan" class="settings-hint" style="display: none" data-i18n="remote.noLan">Enabled, but no local network address was found on this machine.</div>
-            <div class="btn-row">
-              <button id="remote-toggle-btn" class="btn-secondary btn-small" data-i18n="remote.enable">Enable</button>
+          </div>
+        </section>
+
+        <section id="settings-group-ai" class="settings-group" aria-labelledby="settings-group-ai-title">
+          <div class="settings-group-head">
+            <h3 id="settings-group-ai-title" class="settings-group-title" data-i18n="settingsGroup.ai.title">AI assistants</h3>
+            <p class="settings-group-hint" data-i18n="settingsGroup.ai.hint">Optional help: notes, suggestions and cleaner transcripts.</p>
+          </div>
+          <div class="settings-grid">
+            <!-- ARCHITECTURE.md sections 123-126: optional Anthropic features, each
+                 a live toggle, all OFF by default. Disabled without an Anthropic key. -->
+            <div class="card glass" id="ai-assistants-card">
+              <div class="panel-head">
+                <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/></svg>
+                <h2 class="card-title" data-i18n="ai.title">AI assistants</h2>
+              </div>
+              <p class="settings-hint" data-i18n="ai.hint">Optional helpers. Only transcript text (never audio) is sent to the AI service you choose below. Everything they propose is checked like any other verse, and nothing is ever shown to the congregation without you.</p>
+              <div class="ai-feature-row">
+                <div class="ai-feature-text">
+                  <div class="ai-feature-name" data-i18n="ai.provider.title">AI service</div>
+                  <p class="settings-hint" id="ai-provider-note" data-i18n="ai.provider.hint">Free uses the Groq key you already have for transcription (a free plan with daily limits; smaller models, so fewer suggestions). Anthropic needs its own key and is more accurate.</p>
+                </div>
+                <div id="ai-provider-toggle" class="segmented" role="group" data-i18n-aria-label="ai.provider.title" data-i18n-title="ai.provider.title">
+                  <button type="button" data-ai-provider="groq" data-i18n="ai.provider.groq">Free (Groq)</button>
+                  <button type="button" data-ai-provider="anthropic" data-i18n="ai.provider.anthropic">Anthropic</button>
+                </div>
+              </div>
+              <p id="ai-no-key-hint" class="settings-hint" data-i18n="ai.noKey" hidden>The chosen AI service has no API key. Paste an Anthropic key in the field below, or choose the free service (it uses the Groq key from setup).</p>
+              <div class="ai-feature-row">
+                <div class="ai-feature-text">
+                  <div class="ai-feature-name" data-i18n="ai.key.title">Anthropic API key</div>
+                  <p class="settings-hint" data-i18n="ai.key.hint">Stored encrypted on this computer. Saving restarts the services for a moment.</p>
+                  <input id="ai-key-input" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" />
+                </div>
+                <div>
+                  <button id="ai-key-save-btn" type="button" class="btn-secondary btn-small" data-i18n="ai.key.save">Save key</button>
+                  <button id="ai-key-remove-btn" type="button" class="btn-secondary btn-small" data-i18n="ai.key.remove">Remove</button>
+                </div>
+              </div>
+              <div class="ai-feature-row">
+                <div class="ai-feature-text">
+                  <div class="ai-feature-name" data-i18n="ai.groqKey.title">Groq API key</div>
+                  <p class="settings-hint" data-i18n="ai.groqKey.hint">Also used for transcription. Replaces the saved key; saving restarts the services for a moment.</p>
+                  <input id="ai-groq-key-input" type="password" placeholder="gsk_…" autocomplete="off" spellcheck="false" />
+                </div>
+                <div>
+                  <button id="ai-groq-key-save-btn" type="button" class="btn-secondary btn-small" data-i18n="ai.key.save">Save key</button>
+                </div>
+              </div>
+              <div class="ai-feature-row">
+                <div class="ai-feature-text">
+                  <div class="ai-feature-name" data-i18n="ai.status.title">Status</div>
+                  <p id="ai-status-line" class="settings-hint" role="status"></p>
+                </div>
+                <div>
+                  <button id="ai-test-btn" type="button" class="btn-secondary btn-small" data-i18n="ai.test.button">Test connection</button>
+                </div>
+              </div>
+              <div class="ai-feature-row">
+                <div class="ai-feature-text">
+                  <div class="ai-feature-name" data-i18n="ai.cleanup.title">Smarter transcript cleanup</div>
+                  <p class="settings-hint" data-i18n="ai.cleanup.hint">Corrects book names, numbers and accents in what was heard, then checks the result like any other reference. A reference found only this way waits for your approval.</p>
+                </div>
+                <div class="segmented ai-feature-toggle" data-ai-feature="transcriptCleanup" role="group" data-i18n-aria-label="ai.cleanup.title" data-i18n-title="ai.cleanup.title">
+                  <button type="button" data-ai-enabled="off" class="active" data-i18n="sermonNotes.off">Off</button>
+                  <button type="button" data-ai-enabled="on" data-i18n="sermonNotes.on">On</button>
+                </div>
+              </div>
+              <div class="ai-feature-row">
+                <div class="ai-feature-text">
+                  <div class="ai-feature-name" data-i18n="ai.semantic.title">Verse suggestions from meaning</div>
+                  <p class="settings-hint" data-i18n="ai.semantic.hint">When the preacher paraphrases a passage without naming it, proposes the verse. Always a suggestion waiting for your approval, never shown by itself.</p>
+                </div>
+                <div class="segmented ai-feature-toggle" data-ai-feature="semanticDetection" role="group" data-i18n-aria-label="ai.semantic.title" data-i18n-title="ai.semantic.title">
+                  <button type="button" data-ai-enabled="off" class="active" data-i18n="sermonNotes.off">Off</button>
+                  <button type="button" data-ai-enabled="on" data-i18n="sermonNotes.on">On</button>
+                </div>
+              </div>
+              <div class="ai-feature-row">
+                <div class="ai-feature-text">
+                  <div class="ai-feature-name" data-i18n="ai.copilot.title">Live sermon copilot</div>
+                  <p class="settings-hint" data-i18n="ai.copilot.hint">Every minute or so, suggests related verses and a key-point caption for you only, in the Activity and notes drawer. Nothing is ever shown to the congregation by itself.</p>
+                </div>
+                <div class="segmented ai-feature-toggle" data-ai-feature="sermonCopilot" role="group" data-i18n-aria-label="ai.copilot.title" data-i18n-title="ai.copilot.title">
+                  <button type="button" data-ai-enabled="off" class="active" data-i18n="sermonNotes.off">Off</button>
+                  <button type="button" data-ai-enabled="on" data-i18n="sermonNotes.on">On</button>
+                </div>
+              </div>
             </div>
           </div>
+        </section>
 
-          <!-- ARCHITECTURE.md section 142.1, 142.3 & 142.5: Reading Mode, Offline Vector & Church Glossary -->
-          <div class="card glass">
-            <div class="panel-head">
-              <h2 class="card-title" data-i18n="pro.smartDetectionTitle">Reading Mode, Offline Search &amp; Glossary</h2>
+        <section id="settings-group-connections" class="settings-group" aria-labelledby="settings-group-connections-title">
+          <div class="settings-group-head">
+            <h3 id="settings-group-connections-title" class="settings-group-title" data-i18n="settingsGroup.connections.title">Connections</h3>
+            <p class="settings-group-hint" data-i18n="settingsGroup.connections.hint">OBS, phone remote and Stream Deck.</p>
+          </div>
+          <div class="settings-grid">
+            <!-- ARCHITECTURE.md production audit: the token-bearing OBS URL. -->
+            <div class="card glass">
+              <div class="panel-head">
+                <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12.5" rx="2.5"/><path d="M8.5 20.5h7M12 17v3.5"/></svg>
+                <h2 class="card-title" data-i18n="obs.title">OBS Overlay</h2>
+              </div>
+              <p class="settings-hint" data-i18n="obs.hint">Paste this into OBS: Sources → + → Browser Source → URL.</p>
+              <label for="obs-url" data-i18n="obs.linkLabel">Overlay URL</label>
+              <div class="btn-row field-row">
+                <input id="obs-url" type="text" readonly />
+                <button id="obs-copy-btn" class="btn-secondary btn-small" data-i18n="obs.copyButton">Copy</button>
+              </div>
+              <!-- S-04: the viewer token rides in this URL — a rotation
+                   invalidates every overlay/stage/live link ever handed out,
+                   and the new URL must be re-pasted into OBS. -->
+              <div class="btn-row field-row">
+                <span id="obs-token-age" class="settings-hint token-age"></span>
+                <button id="obs-rotate-btn" class="btn-secondary btn-small" data-i18n="obs.rotateToken">Rotate viewer token</button>
+              </div>
             </div>
-            <label class="checkbox-row">
-              <input id="reading-mode-toggle" type="checkbox" />
-              <span data-i18n="pro.readingModeLabel">Reading Mode (follow next verses in active chapter)</span>
-            </label>
-            <label class="checkbox-row">
-              <input id="reading-mode-autoshow-toggle" type="checkbox" />
-              <span data-i18n="pro.readingModeAutoShow">Auto-show matched next verse (otherwise pending)</span>
-            </label>
-            <label class="checkbox-row">
-              <input id="offline-vector-toggle" type="checkbox" />
-              <span data-i18n="pro.offlineVectorLabel">Offline semantic suggestions (local vector search, pending only)</span>
-            </label>
-            <label for="church-glossary-input" style="margin-top: 8px; display: block;" data-i18n="pro.glossaryLabel">Church glossary (names, series terms — comma or line separated)</label>
-            <textarea id="church-glossary-input" rows="2" style="width: 100%; margin-top: 4px;" data-i18n-placeholder="pro.glossaryPlaceholder"></textarea>
-            <div class="btn-row" style="margin-top: 6px;">
-              <button id="church-glossary-save-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.glossarySave">Save glossary</button>
-              <span id="church-glossary-status" class="settings-hint" role="status"></span>
+            <!-- ARCHITECTURE.md section 137: optional OBS Studio control over local obs-websocket v5. -->
+            <div class="card glass" id="obs-control-card">
+              <div class="panel-head">
+                <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9 12h6M12 9v6"/></svg>
+                <h2 class="card-title" data-i18n="obsControl.title">OBS Scene Control</h2>
+              </div>
+              <p class="settings-hint" data-i18n="obsControl.hint">Optional connection to OBS on this computer (127.0.0.1). Switches program scenes only — never starts or stops streaming or recording.</p>
+              <label class="switch-row" for="obs-control-enabled">
+                <span data-i18n="obsControl.enable">Connect to OBS</span>
+                <input id="obs-control-enabled" type="checkbox" class="switch" />
+              </label>
+              <div class="btn-row field-row">
+                <label for="obs-control-port" data-i18n="obsControl.portLabel">Port (127.0.0.1)</label>
+                <input id="obs-control-port" class="input-narrow" type="number" min="1" max="65535" value="4455" />
+              </div>
+              <label for="obs-control-password" data-i18n="obsControl.passwordLabel">WebSocket password (optional)</label>
+              <div class="btn-row field-row">
+                <input id="obs-control-password" type="password" autocomplete="off" data-i18n-placeholder="obsControl.passwordPlaceholder" />
+                <button id="obs-control-save-btn" type="button" class="btn-secondary btn-small" data-i18n="obsControl.saveConnect">Save &amp; connect</button>
+              </div>
+              <p id="obs-control-status" class="settings-hint settings-note" role="status"></p>
+              <p id="obs-control-error" class="settings-hint settings-note" role="alert" hidden></p>
+              <div id="obs-control-scenes-wrap" hidden>
+                <div class="settings-hint" data-i18n="obsControl.scenesLabel">OBS Scenes (click to switch live)</div>
+                <div id="obs-control-scenes" class="btn-row" style="flex-wrap: wrap; gap: 6px; margin-top: 6px;"></div>
+              </div>
+              <div id="obs-control-follow-wrap" style="margin-top: 12px;">
+                <label class="switch-row" for="obs-control-follow-enabled">
+                  <span data-i18n="obsControl.followEnable">Auto scene follow (verses)</span>
+                  <input id="obs-control-follow-enabled" type="checkbox" class="switch" />
+                </label>
+                <p class="settings-hint" data-i18n="obsControl.followHint">Optional (off by default). Switches to the verse scene when a verse appears, and back when cleared — unless you changed scene manually in OBS.</p>
+                <label for="obs-control-verse-scene" data-i18n="obsControl.verseSceneLabel">Scene when verse is shown</label>
+                <select id="obs-control-verse-scene"></select>
+                <label for="obs-control-normal-scene" data-i18n="obsControl.normalSceneLabel">Scene when cleared</label>
+                <select id="obs-control-normal-scene"></select>
+              </div>
+            </div>
+            <div class="card glass">
+              <div class="panel-head">
+                <svg class="icon panel-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
+                <h2 class="card-title" data-i18n="remote.title">Phone Remote</h2>
+              </div>
+              <div id="remote-disabled" class="settings-hint" data-i18n="remote.disabled">Not enabled. Turn on "Allow a phone remote" during setup to use this.</div>
+              <div id="remote-enabled" style="display: none">
+                <label for="remote-url" data-i18n="remote.linkLabel">Open this link on a phone connected to the same WiFi</label>
+                <div class="btn-row field-row">
+                  <input id="remote-url" type="text" readonly />
+                  <button id="remote-copy-btn" class="btn-secondary btn-small" data-i18n="remote.copyButton">Copy</button>
+                  <button id="remote-qr-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.qrButton">QR</button>
+                </div>
+                <div id="remote-qr-box" style="margin-top: 8px; width: 148px; height: 148px; background: #fff; padding: 6px; border-radius: 8px;" hidden></div>
+                <!-- S-04: the operator token rides in this URL — anyone who
+                     captures it over an open WiFi controls the overlay. -->
+                <div class="btn-row field-row">
+                  <span id="remote-token-age" class="settings-hint token-age"></span>
+                  <button id="remote-rotate-btn" class="btn-secondary btn-small" data-i18n="remote.rotateToken">Rotate remote token</button>
+                </div>
+              </div>
+              <div id="remote-no-lan" class="settings-hint" style="display: none" data-i18n="remote.noLan">Enabled, but no local network address was found on this machine.</div>
+              <div class="btn-row">
+                <button id="remote-toggle-btn" class="btn-secondary btn-small" data-i18n="remote.enable">Enable</button>
+              </div>
+            </div>
+            <!-- ARCHITECTURE.md section 142.7: Loopback OSC & HTTP external control -->
+            <div class="card glass">
+              <div class="panel-head">
+                <h2 class="card-title" data-i18n="pro.extCtrlTitle">Stream Deck and Companion</h2>
+              </div>
+              <p class="settings-hint" data-i18n="pro.extCtrlHint">Control the app from a Stream Deck or Bitfocus Companion on this computer (OSC and HTTP, 127.0.0.1 only). Off by default.</p>
+              <label class="checkbox-row">
+                <input id="ext-ctrl-enabled" type="checkbox" />
+                <span data-i18n="pro.extCtrlEnable">Turn on local control (OSC and HTTP)</span>
+              </label>
+              <div class="btn-row field-row" style="gap: 8px; margin-top: 6px;">
+                <label for="ext-ctrl-osc-port" data-i18n="pro.extCtrlOscPort">OSC port</label>
+                <input id="ext-ctrl-osc-port" type="number" min="1024" max="65535" value="8791" class="input-narrow" />
+                <label for="ext-ctrl-http-port" data-i18n="pro.extCtrlHttpPort">HTTP port</label>
+                <input id="ext-ctrl-http-port" type="number" min="1024" max="65535" value="8792" class="input-narrow" />
+                <button id="ext-ctrl-save-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.extCtrlSave">Apply</button>
+              </div>
+              <p id="ext-ctrl-status" class="settings-hint settings-note" role="status"></p>
             </div>
           </div>
+        </section>
 
-          <!-- ARCHITECTURE.md section 142.6: Multi-format local Bible importer -->
-          <div class="card glass">
-            <div class="panel-head">
-              <h2 class="card-title" data-i18n="pro.customBibleTitle">Custom Local Bibles</h2>
-            </div>
-            <p class="settings-hint" data-i18n="pro.customBibleHint">Import Zefania XML, OSIS XML, OpenSong XML, or FreeShow/JSON Bible files locally.</p>
-            <div class="btn-row" style="margin-top: 6px;">
-              <button id="custom-bible-import-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.customBibleImport">Import Bible file…</button>
-              <span id="custom-bible-status" class="settings-hint" role="status"></span>
-            </div>
-            <div id="custom-bible-list" style="margin-top: 8px; display: flex; flex-direction: column; gap: 4px;"></div>
+        <section id="settings-group-maintenance" class="settings-group" aria-labelledby="settings-group-maintenance-title">
+          <div class="settings-group-head">
+            <h3 id="settings-group-maintenance-title" class="settings-group-title" data-i18n="settingsGroup.maintenance.title">Before the service and upkeep</h3>
+            <p class="settings-group-hint" data-i18n="settingsGroup.maintenance.hint">Pre-service check, logs to send for support, and updates.</p>
           </div>
-
-          <!-- ARCHITECTURE.md section 142.7: Loopback OSC & HTTP external control -->
-          <div class="card glass">
-            <div class="panel-head">
-              <h2 class="card-title" data-i18n="pro.extCtrlTitle">Stream Deck / Companion (OSC &amp; HTTP)</h2>
+          <div class="settings-grid">
+            <!-- ARCHITECTURE.md section 142.3 & 142.8: Pre-service health check, sanitized logs & updates -->
+            <div class="card glass">
+              <div class="panel-head">
+                <h2 class="card-title" data-i18n="pro.opsTitle">Pre-service check, logs and updates</h2>
+              </div>
+              <div class="btn-row" style="flex-wrap: wrap; gap: 8px;">
+                <button id="health-check-btn" type="button" class="btn-primary btn-small" data-i18n="pro.healthCheckBtn">Run pre-service check</button>
+                <button id="export-logs-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.exportLogsBtn">Export sanitized logs (60m)</button>
+                <button id="check-updates-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.checkUpdatesBtn">Check for updates</button>
+              </div>
+              <div id="health-check-results" class="settings-hint" style="margin-top: 8px; display: flex; flex-direction: column; gap: 4px;" role="status"></div>
+              <p id="update-status" class="settings-hint settings-note" role="status"></p>
             </div>
-            <p class="settings-hint" data-i18n="pro.extCtrlHint">Loopback only (127.0.0.1). Off by default.</p>
-            <label class="checkbox-row">
-              <input id="ext-ctrl-enabled" type="checkbox" />
-              <span data-i18n="pro.extCtrlEnable">Enable loopback OSC UDP &amp; HTTP API</span>
-            </label>
-            <div class="btn-row field-row" style="gap: 8px; margin-top: 6px;">
-              <label for="ext-ctrl-osc-port" data-i18n="pro.extCtrlOscPort">OSC port</label>
-              <input id="ext-ctrl-osc-port" type="number" min="1024" max="65535" value="8791" class="input-narrow" />
-              <label for="ext-ctrl-http-port" data-i18n="pro.extCtrlHttpPort">HTTP port</label>
-              <input id="ext-ctrl-http-port" type="number" min="1024" max="65535" value="8792" class="input-narrow" />
-              <button id="ext-ctrl-save-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.extCtrlSave">Apply</button>
-            </div>
-            <p id="ext-ctrl-status" class="settings-hint settings-note" role="status"></p>
           </div>
-
-          <!-- ARCHITECTURE.md section 142.3 & 142.8: Pre-service health check, sanitized logs & updates -->
-          <div class="card glass">
-            <div class="panel-head">
-              <h2 class="card-title" data-i18n="pro.opsTitle">Pre-Service Check, Logs &amp; Updates</h2>
-            </div>
-            <div class="btn-row" style="flex-wrap: wrap; gap: 8px;">
-              <button id="health-check-btn" type="button" class="btn-primary btn-small" data-i18n="pro.healthCheckBtn">Run pre-service check</button>
-              <button id="export-logs-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.exportLogsBtn">Export sanitized logs (60m)</button>
-              <button id="check-updates-btn" type="button" class="btn-secondary btn-small" data-i18n="pro.checkUpdatesBtn">Check for updates</button>
-            </div>
-            <div id="health-check-results" class="settings-hint" style="margin-top: 8px; display: flex; flex-direction: column; gap: 4px;" role="status"></div>
-            <p id="update-status" class="settings-hint settings-note" role="status"></p>
-          </div>
-
-        </div>
+        </section>
       </div>
     </div>
   </main>
