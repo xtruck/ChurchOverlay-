@@ -118,10 +118,12 @@ test("section 133: transition defaults to cinematic, accepts the closed list onl
 // ARCHITECTURE.md section 147: the animated background style.
 test("section 147: background defaults to none, accepts the closed list only, and old stored settings load", () => {
   assert.equal(defaultOverlayStyleSettings().background, "none")
-  for (const background of ["none", "nature", "pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds", "film-burning-bush", "film-grapes", "film-cross-sunset"]) {
+  for (const background of ["none", "nature", "film-burning-bush", "film-grapes", "film-cross-sunset"]) {
     assert.equal(normalizeOverlayStyleSettings({ background }).background, background)
   }
-  for (const bad of ["flames", "<script>", 3, null, "", "NATURE", "film-", "film-../../secret", "film-lava"]) {
+  // Section 147.5: the removed drawn scenes fall back to "none" when an old
+  // saved setting still holds one.
+  for (const bad of ["flames", "<script>", 3, null, "", "NATURE", "film-", "film-../../secret", "film-lava", "pentecost-fire", "winepress", "glory-rays", "living-water", "heavenly-clouds"]) {
     assert.equal(normalizeOverlayStyleSettings({ background: bad }).background, "none")
   }
   // A settings object stored before section 147 has no background field at all.
@@ -131,7 +133,8 @@ test("section 147: background defaults to none, accepts the closed list only, an
   assert.equal(loaded.background, "none")
   assert.equal(loaded.card, "glass")
   const good = resolveOverlayStyle(defaultOverlayStyleSettings(), 5)
-  assert.equal(isOverlayStylePayload({ ...good, background: "pentecost-fire" }), true)
+  assert.equal(isOverlayStylePayload({ ...good, background: "film-grapes" }), true)
+  assert.equal(isOverlayStylePayload({ ...good, background: "pentecost-fire" }), false)
   assert.equal(isOverlayStylePayload({ ...good, background: "lava" }), false)
   // A viewer payload must always carry the field (it is part of the normalized settings).
   const { background: _b2, ...missing } = good

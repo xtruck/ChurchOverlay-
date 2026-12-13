@@ -727,13 +727,17 @@
 
   /** The reference as the congregation will read it: French names in French mode. */
   function formatDisplayedReference(verse) {
-    const ref = verse.reference
-    if (verse.secondary) return formatBilingualReference(ref, verse.verseEnd)
+    // Section 152: a verse read inside an announced range labels the span.
+    const r = verse.readingRange
+    const inRange = r && Number.isInteger(r.start) && Number.isInteger(r.end) && r.end > r.start
+    const ref = inRange ? Object.assign({}, verse.reference, { verse: r.start }) : verse.reference
+    const verseEnd = inRange ? r.end : verse.verseEnd
+    if (verse.secondary) return formatBilingualReference(ref, verseEnd)
     // Same rule as the overlay: the translation says the language.
     if (FRENCH_TRANSLATIONS.has(String(verse.translation || "").toLowerCase()) || currentDisplayMode() === "french") {
-      return (FRENCH_BOOK_NAMES[ref.book] || capitalize(ref.book)) + " " + ref.chapter + ":" + ref.verse + rangeSuffix(ref, verse.verseEnd)
+      return (FRENCH_BOOK_NAMES[ref.book] || capitalize(ref.book)) + " " + ref.chapter + ":" + ref.verse + rangeSuffix(ref, verseEnd)
     }
-    return formatReference(ref, verse.verseEnd)
+    return formatReference(ref, verseEnd)
   }
 
 
@@ -3986,7 +3990,8 @@
     const ref = verse.reference
     const reference = rangeReference(ref, verse.verseEnd)
     const key = referenceKey(reference)
-    recentVerses = [{ key, label: formatDisplayedReference(verse), reference }]
+    // The recent list names the verse itself, not the span it was read in (section 152).
+    recentVerses = [{ key, label: formatDisplayedReference(Object.assign({}, verse, { readingRange: undefined })), reference }]
       .concat(recentVerses.filter((entry) => entry.key !== key))
       .slice(0, MAX_RECENT_VERSES)
   }
@@ -5619,6 +5624,10 @@
     .then((status) => {
       window.i18n.setLanguage(status.uiLanguage || "en")
       renderConfigRecovery(status.configRecovered)
+      // Keep the setup screen's saved choice in step with what it shows: the
+      // language main picked (saved, or the system's on a first run) is the
+      // one "Save and continue" sends unless the operator changes it.
+      setupSelectedUiLanguage = status.uiLanguage === "fr" ? "fr" : "en"
       setActiveOption(setupUiLanguageEl, "lang", status.uiLanguage || "en")
       setActiveOption(uiLanguageToggleEl, "lang", status.uiLanguage || "en")
 
@@ -5659,6 +5668,10 @@
       } else {
         if (status.organizationName) setupOrganizationNameEl.value = status.organizationName
         if (status.accentColor) setupAccentColorEl.value = status.accentColor
+        if (["english", "french", "bilingual"].includes(status.suggestedDisplayMode)) {
+          setupSelectedMode = status.suggestedDisplayMode
+          setActiveOption(setupDisplayModeEl, "mode", setupSelectedMode)
+        }
         showSetupScreen()
       }
     })
