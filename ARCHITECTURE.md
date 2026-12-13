@@ -6965,3 +6965,19 @@ The owner asked for a local engine other than Deepgram and Groq that does not we
 - It runs in an **Electron utility process** (`apps/desktop/main/utility-process-spawn.ts`, injected as `spawnImpl`). The RunAsNode fuse stays off (section 149); the utility process is a sandbox-free Node child that can load the native addon, with no Python and no extra executable.
 - `apps/desktop/main/parakeet-installer.ts` downloads on demand, Windows x64 only: the two sherpa-onnx npm tarballs (about 9 MB, unpacked with a built-in tar reader that keeps only `package/` regular files and refuses paths leaving the target) and the four model files from a **pinned Hugging Face revision**. Every file is checked against the SHA-256 in `parakeet-manifest.ts`; a mismatch deletes the file and fails the install. Model downloads resume. The runtime is built in a staging folder and swapped in, so a cut install never leaves a half runtime.
 - Settings: `localAsrEngine` accepts `"parakeet"`; the dashboard's offline-backup card gets a third button. Parakeet has one model, so the Standard / More accurate choice is hidden for it.
+
+## 164. Reliability in a Live Service: Ghost Verses, Tongues, Noise (owner request, 2026-12-13)
+
+The owner reported three problems from real services: a noisy hall during prayer, speaking in tongues, and "ghost" verses. The worst one: he says "Psaume 18, le verset 1" then "le verset 10"; the screen shows 18:10, then about 15 s later goes back to 18:1 on its own.
+
+### 164.1 Stale reference guard
+- **Root cause (reproduced by test).** A bare "verset N" resolves against the current position and was shown directly as navigation, bypassing the auto-display guard (section 90). A late final or a batch overlap that repeated the earlier "le verset 1" therefore put 18:1 back on screen after the preacher had moved on.
+- `apps/server/core/stale-reference-guard.ts` remembers when each reference was first heard and what is on screen. A reference that was heard at or before the moment the current verse was shown, and that differs from it, is **older than the screen**: within a 40 s window (`staleReferenceWindowMs`, default 40 000) it is never shown, only offered as a pending suggestion (one click), and logged as `verse.stale-reference-held`. Outside the window, or after the screen is cleared, it behaves as before.
+- It applies to detected references delivered to the screen and to bare-verse navigation ("verset N", "chapitre C verset N"). Relative commands ("verset suivant", "précédent") and new references are untouched.
+- **Trade-off.** A preacher who goes back by voice to an earlier absolute verse within 40 s gets a suggestion instead of the verse on screen; the operator approves it with one click. A wrong verse on screen during prayer costs more than one click.
+- Tests: `stale-reference-guard.test.ts` (unit) and three cases in `app-core.settle.test.ts` (the owner's case with Psalm 18, a self-correction in one breath, next verse and new reference still showing). With the window forced to 0 the owner's case fails, so the test reproduces the bug.
+
+### 164.2 Speaking in tongues and noise (already covered, kept)
+- Detection runs only on final transcripts, never on partials (`passesTranscriptGate`).
+- `screenTranscript` (`asr/transcript-screen.ts`) with the noise modes normal / noisy / tongues (`noise-mode.ts`) drops implausible words, syllable loops and repetitions before detection; off-language text is dropped (section 129); the auto-display guard keeps a 90 s duplicate cooldown and a 15 s pause after a manual change.
+- **Not verified:** none of this was measured on a recording of the owner's church. A noise-reduction stage in front of the transcription is considered in section 165 under the 8 GB, no-GPU budget.

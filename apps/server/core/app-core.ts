@@ -38,6 +38,7 @@ import type { Logger } from "../../../packages/shared/logger"
 import { scrubSecrets } from "../../../packages/shared/logger"
 import { InterpreterEchoGuard, guessSpokenLanguage } from "./interpreter-echo-guard"
 import { AutoDisplayGuard } from "./auto-display-guard"
+import { StaleReferenceGuard } from "./stale-reference-guard"
 import { SuggestionArbiter, suggestionKey } from "./suggestion-arbiter"
 import { CallBudget, type TextCompleter } from "../ai/claude-client"
 import type { AiHelpersStatus, AiHelpersStatusSource } from "../ai/guarded-text-completer"
@@ -368,6 +369,8 @@ export type StartAppCoreOptions = {
   readonly verseAutoClearMs?: number
   /** Injectable wall clock and timers for the mic watchdog and the asr start/stop bound (SF-08, SF-06); tests pass fakes. */
   readonly timers?: AppCoreTimers
+  /** Section 164.1: how long a verse on screen is protected from older references; default 40 s, 0 turns it off. */
+  readonly staleReferenceWindowMs?: number
   /** Bound on a provider start()/stop() during mic:start / mic:stop (TS-11); default 20 s. */
   readonly asrLifecycleTimeoutMs?: number
 }
@@ -651,6 +654,10 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
   // section 60.5), since it would show something visibly wrong rather than
   // just nothing.
   let lastShownVerse: VerseShowPayload | null = null
+  // ARCHITECTURE.md section 164.1: a reference heard BEFORE the verse now on
+  // screen never replaces it by itself (late fragment, batch overlap, the
+  // preacher's own self-correction); it is offered to the operator instead.
+  const staleReferenceGuard = new StaleReferenceGuard(options.staleReferenceWindowMs, clockNow)
   let verseVisible = false
 
   // Ordering for verse lookups that finish after the world moved on. Every
@@ -989,6 +996,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     const cleanHighlight = typeof highlight === "string" && highlight.trim().length > 0 ? highlight.trim() : undefined
     const payload: VerseShowPayload = { ...verse, trigger, ...(cleanHighlight ? { highlight: cleanHighlight } : {}) }
     lastShownVerse = payload
+    staleReferenceGuard.noteShown(verse.reference)
     const timestamp = Date.now()
     // ARCHITECTURE.md section 65.8: recorded here (not the detection-only
     // broadcastVerse()) so a post-service export includes every verse
@@ -1038,6 +1046,7 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     options.readingModeTracker?.clear()
     announcedChapter = null
     lastShownVerse = null
+    staleReferenceGuard.noteClear()
     // TASK B: Clear ASR prompt context when verse is cleared
     if ("setCurrentVerseRef" in asr && typeof asr.setCurrentVerseRef === "function") {
       (asr as { setCurrentVerseRef: (ref: string | null) => void }).setCurrentVerseRef(null)
@@ -1248,6 +1257,10 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
     }
     // Only a merge that yields a NEW valid reference counts; otherwise the held one stands alone.
     if (!producesNew) return null
+    // Section 164.1: the truncated reference was heard; a late copy of it must not come back later.
+    if (held.kind === "detection") {
+      for (const reference of detectValidatedReferences(detector, index, held.job.detect.text)) staleReferenceGuard.noteHeard(reference)
+    }
     dropSettleHold()
     logger.info({
       component: "app-core",
@@ -1367,6 +1380,19 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
       }
       let delivery: "pending" | "screen" =
         verseConfirmationMode === "review" || compactOnly.has(suggestionKey(verse.reference)) ? "pending" : "screen"
+      if (delivery === "screen") {
+        const stale = staleReferenceGuard.evaluate(verse.reference)
+        if (stale.action === "hold-pending") {
+          logger.info({
+            component: "app-core",
+            event: "verse.stale-reference-held",
+            correlationId: transcript.correlationId,
+            metadata: { reference: verse.reference, heardMsBeforeScreen: stale.heardMsBeforeScreen },
+          })
+          delivery = "pending"
+        }
+      }
+      staleReferenceGuard.noteHeard(verse.reference)
       if (delivery === "screen") {
         const decision = autoDisplayGuard.evaluateAutoShow(verse.reference)
         if (decision.action === "suppress") {
@@ -3118,6 +3144,22 @@ export async function startAppCore(options: StartAppCoreOptions): Promise<AppCor
       }
       if (verse && isSupersededIntent(ticket)) {
         dropStaleLookup("navigation", transcript.correlationId)
+        continue
+      }
+      // Section 164.1: a bare "verset 1" heard again after the screen moved on (a late copy of an
+      // earlier fragment) resolves against the verse on screen; it is offered, never shown by itself.
+      const bare = command.kind === "goto-bare-verse" || command.kind === "goto-bare-chapter-verse"
+      const staleBare = verse && bare ? staleReferenceGuard.evaluate(resolution.reference) : null
+      if (bare) staleReferenceGuard.noteHeard(resolution.reference)
+      if (verse && staleBare?.action === "hold-pending") {
+        logger.info({
+          component: "app-core",
+          event: "verse.stale-reference-held",
+          correlationId: transcript.correlationId,
+          metadata: { reference: resolution.reference, heardMsBeforeScreen: staleBare.heardMsBeforeScreen, path: "navigation" },
+        })
+        suggestionArbiter.noteDetectedWaiting()
+        broadcastPendingVerse({ ...verse, heard: heardSnippet(transcript.text) } as Verse, transcript.correlationId)
         continue
       }
       if (verse && command.kind === "goto-bare-verse" && chapterContext !== null) {
