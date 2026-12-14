@@ -7061,3 +7061,12 @@ The spoken group was written to find the misses, so its 100 % says the listed sl
 - Ordinals before a singular numbered book ("première Corinthien", "deuxième Chronique", "première Thessalonicien") now become the volume number, as the plural forms already did.
 - Single-chapter books quoted by verse alone ("Philémon verset 6", "Jude verset 24", "Abdias verset 15", "troisième Jean verset 2") get chapter 1, only when the verse keyword follows the name directly.
 - Names the speech engine cut in two are joined back: "Philippe yen", "Éphé siens", "Thessalo niciens".
+
+## 168. Interface Polish From the Live-View Audit (owner request, 2026-12-14)
+
+The owner asked to review the interface. Screenshots of every view (French interface, 1600×960) showed five things an operator meets mid-service:
+- The sidebar "Commandes" button broke inside the word ("Commande / s"). Its label no longer wraps.
+- Settings › Transcription: the three strategy buttons ran out of their card in French. Labels shortened ("En continu", "Par segments", "Hors ligne"); any segmented control now wraps instead of overflowing.
+- The offline keyword search placeholder was cut off ("…mots-clés hc"). Now "Mots-clés (ex. berger)".
+- The status-bar clock read "07:53:15 PM" under a French interface. It now follows the interface language: 24-hour in French. Log times use the same helper.
+- The microphone card stacked nine technical figures (latency, network). Voice, room and gain stay in view; latency and network figures sit under "Détails techniques".

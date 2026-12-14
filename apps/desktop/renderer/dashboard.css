@@ -315,7 +315,10 @@ input[type="checkbox"].switch:disabled { opacity: 0.45; cursor: not-allowed; }
 /* Segmented control: one active choice among siblings */
 .segmented {
   display: inline-flex;
-  flex-wrap: nowrap;
+  /* Section 168: a long French label pushed the control out of its card.
+     It wraps to a second row instead of overflowing. */
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 2px;
   padding: 2px;
   border-radius: 10px;
@@ -669,6 +672,8 @@ header.topbar {
   background: var(--accent);
 }
 .sidebar-voice-commands-btn { margin-top: auto; border-color: var(--border); }
+/* Section 168: "Commandes" was split as "Commande / s". Never break inside the word. */
+.sidebar-voice-commands-btn > span { overflow-wrap: normal; hyphens: none; white-space: nowrap; font-size: 11px; letter-spacing: -0.01em; }
 
 .shell-content { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: var(--space-4) var(--space-5); }
 .view { display: none; height: 100%; }
@@ -1951,3 +1956,7 @@ html.win-mica .shell-content {
 .media-audio-test-result[data-verdict="clean"] { color: var(--success, #16a34a); }
 
 /* ===================================================================
+/* Section 168: latency figures folded away from the operator's view. */
+.mic-tech-details { margin-top: 4px; }
+.mic-tech-details > summary { cursor: pointer; font-size: var(--fs-12); color: var(--text-muted); padding: 4px 0; }
+.mic-tech-details[open] > summary { color: var(--text); }

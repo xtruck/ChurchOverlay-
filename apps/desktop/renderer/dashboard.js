@@ -619,7 +619,7 @@
     line.className = "log-line" + (kind ? " event-" + kind : "")
     const time = document.createElement("span")
     time.className = "log-time"
-    time.textContent = new Date().toLocaleTimeString()
+    time.textContent = clockTime(new Date())
     const body = document.createElement("span")
     body.className = "log-text"
     body.textContent = text
@@ -696,7 +696,7 @@
     entry.className = "sermon-notes-entry"
     const time = document.createElement("div")
     time.className = "sermon-notes-time"
-    time.textContent = new Date().toLocaleTimeString()
+    time.textContent = clockTime(new Date())
     const body = document.createElement("div")
     body.className = "sermon-notes-text"
     body.textContent = text
@@ -1827,7 +1827,7 @@
     else if (aiTesting) key = "ai.status.testing"
     else if (aiTestResult && aiTestResult.ok) {
       key = "ai.status.working"
-      params = { time: aiTestResult.at.toLocaleTimeString() }
+      params = { time: clockTime(aiTestResult.at) }
     } else if (aiTestResult && !aiTestResult.ok) key = AI_FAILURE_KEYS[aiTestResult.reason] || "ai.status.failed"
     else if (aiHelpersStatus.state !== "ok") key = AI_FAILURE_KEYS[aiHelpersStatus.reason] || "ai.status.paused"
     aiStatusLineEl.textContent = t(key, params)
@@ -4311,6 +4311,12 @@
   })
 
   // ---- Header clock and on-air timer ---------------------------------------
+  // Section 168: French services read a 24-hour clock ("19:53:15"), not the
+  // system's 12-hour "07:53:15 PM". Follows the interface language.
+  function clockTime(date) {
+    const french = window.i18n && window.i18n.getLanguage && window.i18n.getLanguage() === "fr"
+    return date.toLocaleTimeString(french ? "fr-FR" : [], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: french ? false : undefined })
+  }
   const headerClockEl = document.getElementById("header-clock")
   const onAirTimerEl = document.getElementById("on-air-timer")
   function formatElapsed(ms) {
@@ -4321,7 +4327,7 @@
   }
   function renderClocks() {
     const now = new Date()
-    headerClockEl.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    headerClockEl.textContent = clockTime(now)
     onAirTimerEl.textContent = onAirSince === null ? "" : formatElapsed(now.getTime() - onAirSince)
   }
   setInterval(renderClocks, 1000)

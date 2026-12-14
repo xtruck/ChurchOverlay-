@@ -413,6 +413,10 @@
                 <div class="mic-stat"><div class="mic-stat-label" data-i18n="micHealth.noise">Room</div><div id="mic-stat-noise" class="mic-stat-value">–</div></div>
                 <div class="mic-stat"><div class="mic-stat-label" data-i18n="micHealth.gain">Gain</div><div id="mic-stat-gain" class="mic-stat-value">–</div></div>
               </div>
+              <!-- Section 168: the latency figures help a technician, not the
+                   operator mid-service, so they sit behind a disclosure. -->
+              <details id="mic-tech-details" class="mic-tech-details">
+              <summary data-i18n="mic.techDetails">Technical details</summary>
               <div class="latency-title" data-i18n="latency.title">Transcript → screen</div>
               <div class="mic-stats" title="" data-i18n-title="latency.hint">
                 <div class="mic-stat"><div class="mic-stat-label" data-i18n="latency.last">Last</div><div id="latency-last" class="mic-stat-value">–</div></div>
@@ -425,6 +429,7 @@
                 <div class="mic-stat"><div class="mic-stat-label" data-i18n="latency.wsRoundtrip">Roundtrip</div><div id="ws-latency-roundtrip" class="mic-stat-value">–</div></div>
                 <div class="mic-stat"><div class="mic-stat-label" data-i18n="latency.wsQuality">Quality</div><div id="ws-latency-quality" class="mic-stat-value">–</div></div>
               </div>
+              </details>
               <label class="switch-row" for="auto-gain-toggle">
                 <span data-i18n="micHealth.autoGain">Automatic gain</span>
                 <input id="auto-gain-toggle" type="checkbox" class="switch" checked />
