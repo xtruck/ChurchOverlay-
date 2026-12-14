@@ -40,9 +40,9 @@ export const PARAKEET_MODEL: { readonly id: "parakeet-tdt-0.6b-v3-int8"; readonl
   id: "parakeet-tdt-0.6b-v3-int8",
   files: [
     { path: "tokens.txt", url: `${MODEL_REPO}/tokens.txt`, sha256: "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d", size: 93939 },
-    { path: "joiner.int8.onnx", url: `${MODEL_REPO}/joiner.int8.onnx`, sha256: "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98", size: 6355277 },
-    { path: "decoder.int8.onnx", url: `${MODEL_REPO}/decoder.int8.onnx`, sha256: "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5", size: 11845274 },
-    { path: "encoder.int8.onnx", url: `${MODEL_REPO}/encoder.int8.onnx`, sha256: "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479", size: 652282294 },
+    { path: "joiner.int8.onnx", url: `${MODEL_REPO}/joiner.int8.onnx`, sha256: "3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3", size: 6355277 },
+    { path: "decoder.int8.onnx", url: `${MODEL_REPO}/decoder.int8.onnx`, sha256: "179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e", size: 11845275 },
+    { path: "encoder.int8.onnx", url: `${MODEL_REPO}/encoder.int8.onnx`, sha256: "acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247", size: 652184281 },
   ],
 }
 
