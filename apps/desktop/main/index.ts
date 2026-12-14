@@ -38,6 +38,7 @@ import { AI_PROVIDERS, aiProviderReady, createTextCompleter, selectedAiProvider,
 import type { GuardedTextCompleter } from "../../server/ai/guarded-text-completer"
 import { normalizeAnthropicKeyInput, normalizeGroqKeyInput } from "../../server/ai/ai-key"
 import { ServiceExtrasGenerator, buildServiceNotesMarkdown, type ServiceExtras } from "../../server/ai/service-extras"
+import { buildOfflineServiceSheet } from "../../server/ai/offline-service-sheet"
 import { isAiFeature, type AiFeature, type AiFeatureFlags } from "../../server/ai/ai-features"
 import { FailoverAsrProvider } from "../../server/asr/failover-provider"
 import { ASR_STRATEGIES, asrChain, canStartTranscription, deepgramLanguageFor, isKeylessConfig, planAsr, type AsrProviderId, type AsrStrategy } from "../../server/asr/asr-strategy"
@@ -2939,7 +2940,15 @@ ipcMain.handle("generate-service-summary", async (_event, sermonNotesText: unkno
     return { error: "Nothing was shown or noted this session yet." }
   }
   if (!activeConfig.groqApiKey) {
-    return { error: "A Groq API key is required to generate a service summary." }
+    // Section 169: with no key, the service sheet is built here, offline,
+    // from the verses actually shown. Nothing is sent anywhere.
+    const summary = buildOfflineServiceSheet(entries, {
+      language: activeConfig.uiLanguage === "fr" ? "fr" : "en",
+      organizationName: activeConfig.organizationName,
+      date: new Date(),
+    })
+    logger.info({ component: "main", event: "service-summary.offline", metadata: { verseCount: entries.length } })
+    return { summary, offline: true as const }
   }
   try {
     const generator = new SermonNotesGenerator({ apiKey: activeConfig.groqApiKey })
