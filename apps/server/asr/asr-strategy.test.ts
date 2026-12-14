@@ -1,11 +1,32 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { deepgramLanguageFor, planAsr } from "./asr-strategy"
+import { asrChain, canStartTranscription, deepgramLanguageFor, isKeylessConfig, planAsr } from "./asr-strategy"
 import { biblicalVocabularyFor } from "./biblical-vocabulary"
 
-test("planAsr: no key at all is refused", () => {
-  assert.throws(() => planAsr({}), /Groq or Deepgram/)
-  assert.throws(() => planAsr({ groqApiKey: "  ", deepgramApiKey: "" }), /Groq or Deepgram/)
+test("planAsr: no key at all → local-only (section 166, keyless install)", () => {
+  assert.deepEqual(planAsr({}), { kind: "local-only" })
+  assert.deepEqual(planAsr({ groqApiKey: "  ", deepgramApiKey: "" }), { kind: "local-only" })
+})
+
+test("asrChain: local-only is the offline engine alone, or nothing when it is not ready", () => {
+  assert.deepEqual(asrChain({ kind: "local-only" }, true), ["local"])
+  assert.deepEqual(asrChain({ kind: "local-only" }, true, true), ["local"])
+  assert.deepEqual(asrChain({ kind: "local-only" }, false), [])
+})
+
+test("asrChain: cloud plans keep the offline engine as last resort, or first when asked", () => {
+  assert.deepEqual(asrChain({ kind: "groq-only" }, true), ["groq", "local"])
+  assert.deepEqual(asrChain({ kind: "groq-only" }, false), ["groq"])
+  assert.deepEqual(asrChain({ kind: "failover", primary: "deepgram", strategy: "streaming-first" }, true, true), ["local", "deepgram", "groq"])
+})
+
+test("isKeylessConfig / canStartTranscription: keyless starts only with a ready offline engine", () => {
+  assert.equal(isKeylessConfig({}), true)
+  assert.equal(isKeylessConfig({ groqApiKey: " ", deepgramApiKey: "" }), true)
+  assert.equal(isKeylessConfig({ deepgramApiKey: "d" }), false)
+  assert.equal(canStartTranscription({}, true), true)
+  assert.equal(canStartTranscription({}, false), false)
+  assert.equal(canStartTranscription({ groqApiKey: "g" }, false), true)
 })
 
 test("planAsr: Groq only → groq-only", () => {

@@ -113,6 +113,8 @@
       "asrSettings.providerStreamingFirst": "Deepgram streaming, Groq as backup",
       "asrSettings.providerDeepgram": "Transcribing with Deepgram (streaming)",
       "asrSettings.providerGroq": "Transcribing with Groq",
+      "asrSettings.providerOfflineOnly": "Transcribing on this computer (no internet needed)",
+      "asrSettings.providerNone": "No transcription engine: add a key or install the offline engine",
       "asrSettings.restarting": "Restarting transcription…",
       "asrSettings.confirmChange": "Changing the transcription strategy restarts core services and may interrupt the microphone. Continue?",
       "asrSettings.returnPrimary": "Return to main provider",
@@ -298,6 +300,13 @@
         "Enter at least one transcription key. Deepgram shows verses fastest; with both keys, each backs up the other. Keys are encrypted and stay on this computer.",
       "setup.groqKeyLabel": "Groq API key",
       "setup.saveButton": "Save and continue",
+      "setup.startButton": "Start ChurchOverlay",
+      "setup.descriptionOffline":
+        "Choose your languages and your church name, then start. You can add cloud keys now or later in Settings.",
+      "setup.offlineReady.title": "No key needed to start",
+      "setup.offlineReady.body":
+        "The transcription engine is installed on this computer: ChurchOverlay listens and finds verses without internet and without any key.",
+      "setup.keysOptional": "Cloud keys (optional): verses appear a little faster when the internet is good.",
       "config.recovered.bak": "Your settings file was damaged and has been restored from the automatic backup. Please check your settings.",
       "config.recovered.quarantined":
         "Your settings file was damaged and could not be restored. It was set aside (not deleted). Please set the app up again.",
@@ -1046,6 +1055,8 @@
       "asrSettings.providerStreamingFirst": "Deepgram en continu, Groq en secours",
       "asrSettings.providerDeepgram": "Transcription par Deepgram (continue)",
       "asrSettings.providerGroq": "Transcription par Groq",
+      "asrSettings.providerOfflineOnly": "Transcription sur cet ordinateur (sans internet)",
+      "asrSettings.providerNone": "Aucun moteur de transcription : ajoutez une clé ou installez le moteur hors ligne",
       "asrSettings.restarting": "Redémarrage de la transcription…",
       "asrSettings.confirmChange": "Le changement de stratégie redémarre les services principaux et peut interrompre le microphone. Continuer ?",
       "asrSettings.returnPrimary": "Revenir au fournisseur principal",
@@ -1230,6 +1241,13 @@
       "setup.description":
         "Saisissez au moins une clé de transcription. Deepgram affiche les versets le plus vite ; avec les deux clés, chacune sert de secours à l'autre. Les clés sont chiffrées et restent sur cet ordinateur.",
       "setup.groqKeyLabel": "Clé API Groq",
+      "setup.startButton": "Démarrer ChurchOverlay",
+      "setup.descriptionOffline":
+        "Choisissez vos langues et le nom de votre église, puis démarrez. Vous pourrez ajouter des clés cloud maintenant ou plus tard dans les Réglages.",
+      "setup.offlineReady.title": "Aucune clé nécessaire pour commencer",
+      "setup.offlineReady.body":
+        "Le moteur de transcription est installé sur cet ordinateur : ChurchOverlay écoute et trouve les versets sans internet et sans aucune clé.",
+      "setup.keysOptional": "Clés cloud (facultatives) : les versets s'affichent un peu plus vite quand internet est bon.",
       "setup.saveButton": "Enregistrer et continuer",
       "config.recovered.bak": "Votre fichier de réglages était endommagé et a été restauré depuis la sauvegarde automatique. Vérifiez vos réglages.",
       "config.recovered.quarantined":

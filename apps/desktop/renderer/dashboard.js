@@ -1933,7 +1933,10 @@
     else if (!asrStatus.hasGroq) provider = t("asrSettings.providerDeepgram")
     else provider = asrStatus.strategy === "batch-first" ? t("asrSettings.providerBatchFirst") : t("asrSettings.providerStreamingFirst")
     // The provider line names what is really carrying audio: local first only while it is ready.
-    if (offlineFirst && localReady) provider = t("asrSettings.providerOfflineFirst")
+    if (!asrStatus.hasGroq && !asrStatus.hasDeepgram) {
+      // Section 166: a keyless install transcribes on this computer only.
+      provider = localReady ? t("asrSettings.providerOfflineOnly") : t("asrSettings.providerNone")
+    } else if (offlineFirst && localReady) provider = t("asrSettings.providerOfflineFirst")
     else if (localReady) provider += t("asrSettings.plusOffline")
     asrProviderLineEl.textContent = provider
     statusbarAsrTextEl.textContent = provider
@@ -5560,10 +5563,23 @@
     setupAccentColorEl.value = DEFAULT_ACCENT_COLOR
   })
 
+  // Section 166: true when the startup status reports an installed offline engine.
+  let setupOfflineEngineReady = false
+  function renderSetupOfflineEngine(ready) {
+    setupOfflineEngineReady = ready === true
+    document.getElementById("setup-offline-ready").style.display = setupOfflineEngineReady ? "flex" : "none"
+    document.getElementById("setup-keys-optional").style.display = setupOfflineEngineReady ? "block" : "none"
+    const descriptionEl = document.getElementById("setup-description")
+    descriptionEl.dataset.i18n = setupOfflineEngineReady ? "setup.descriptionOffline" : "setup.description"
+    descriptionEl.textContent = t(descriptionEl.dataset.i18n)
+    setupSaveBtn.dataset.i18n = setupOfflineEngineReady ? "setup.startButton" : "setup.saveButton"
+    setupSaveBtn.textContent = t(setupSaveBtn.dataset.i18n)
+  }
+
   setupSaveBtn.addEventListener("click", () => {
     const apiKey = setupKeyInput.value.trim()
     const deepgramApiKey = setupDeepgramKeyInput.value.trim()
-    if (!apiKey && !deepgramApiKey) {
+    if (!apiKey && !deepgramApiKey && !setupOfflineEngineReady) {
       setSetupError(t("setup.enterKeyError"))
       return
     }
@@ -5611,7 +5627,7 @@
       .catch((err) => {
         setSetupError(err.message)
         setupSaveBtn.disabled = false
-        setupSaveBtn.textContent = t("setup.saveButton")
+        setupSaveBtn.textContent = t(setupSaveBtn.dataset.i18n || "setup.saveButton")
       })
   })
 
@@ -5938,6 +5954,7 @@
         showAppShell()
         connect(status.port, status.token)
       } else {
+        renderSetupOfflineEngine(status.offlineEngineReady)
         if (status.organizationName) setupOrganizationNameEl.value = status.organizationName
         if (status.accentColor) setupAccentColorEl.value = status.accentColor
         if (["english", "french", "bilingual"].includes(status.suggestedDisplayMode)) {

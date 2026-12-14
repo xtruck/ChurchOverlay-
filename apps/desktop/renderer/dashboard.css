@@ -1587,6 +1587,12 @@ header.topbar {
 .setup-card h2 { font-family: var(--font-display); font-weight: 400; font-size: var(--fs-40); line-height: 1.05; margin: 0 0 var(--space-2); }
 .setup-card > p { color: var(--text-muted); margin: 0 0 var(--space-5); }
 .setup-section { border-top: 1px solid var(--border); padding-top: var(--space-4); margin-top: var(--space-2); }
+/* Section 166: keyless start. Calm success tone, the same family as the live tally. */
+.setup-offline-ready { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-4); border: 1px solid color-mix(in srgb, var(--live, #3fb37f) 45%, transparent); border-radius: var(--radius-md, 10px); background: color-mix(in srgb, var(--live, #3fb37f) 10%, transparent); }
+.setup-offline-ready .icon { flex: none; width: 22px; height: 22px; color: var(--live, #3fb37f); margin-top: 2px; }
+.setup-offline-ready strong { display: block; margin-bottom: var(--space-1); }
+.setup-offline-ready p { margin: 0; color: var(--text-muted); }
+.setup-keys-optional { margin: 0 0 var(--space-3); color: var(--text-muted); font-size: var(--fs-13, 13px); }
 .accent-color-row { display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-3); }
 .accent-color-row input[type="color"] { width: 64px; flex-shrink: 0; margin: 0; }
 #setup-error { color: var(--on-air-text); font-size: var(--fs-13); min-height: 1em; margin: var(--space-3) 0; }
