@@ -59,12 +59,11 @@
       <div class="setup-brand">
         <div class="brand-mark brand-mark-lg">
           <svg viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">
-            <rect x="8" y="8" width="1008" height="1008" rx="228" fill="#16222f" stroke="#3a4e6b" stroke-width="16"/>
-            <rect x="436" y="104" width="152" height="560" rx="36" fill="#e9b13f"/>
-            <rect x="272" y="236" width="480" height="152" rx="36" fill="#e9b13f"/>
-            <rect x="128" y="712" width="768" height="184" rx="92" fill="#ede6d8"/>
-            <circle cx="252" cy="804" r="50" fill="#ef4a4a"/>
-            <rect x="348" y="786" width="420" height="36" rx="18" fill="#0f1722"/>
+            <rect x="8" y="8" width="1008" height="1008" rx="228" fill="#1b1e23" stroke="#454b55" stroke-width="16"/>
+            <path d="M752 318A310 310 0 1 0 752 706" fill="none" stroke="#f2b247" stroke-width="128" stroke-linecap="round"/>
+            <rect x="454" y="290" width="116" height="444" rx="30" fill="#ffffff"/>
+            <rect x="344" y="400" width="336" height="116" rx="30" fill="#ffffff"/>
+            <circle cx="800" cy="512" r="76" fill="#ef4a4a"/>
           </svg>
         </div>
       </div>
@@ -149,12 +148,11 @@
            dashboard.css), and leaves them alone otherwise. -->
       <div class="brand-mark" id="brand-mark">
         <svg viewBox="0 0 1024 1024" aria-hidden="true" focusable="false">
-          <rect x="8" y="8" width="1008" height="1008" rx="228" fill="#16222f" stroke="#3a4e6b" stroke-width="16"/>
-          <rect x="436" y="104" width="152" height="560" rx="36" fill="#e9b13f"/>
-          <rect x="272" y="236" width="480" height="152" rx="36" fill="#e9b13f"/>
-          <rect x="128" y="712" width="768" height="184" rx="92" fill="#ede6d8"/>
-          <circle cx="252" cy="804" r="50" fill="#ef4a4a"/>
-          <rect x="348" y="786" width="420" height="36" rx="18" fill="#0f1722"/>
+          <rect x="8" y="8" width="1008" height="1008" rx="228" fill="#1b1e23" stroke="#454b55" stroke-width="16"/>
+          <path d="M752 318A310 310 0 1 0 752 706" fill="none" stroke="#f2b247" stroke-width="128" stroke-linecap="round"/>
+          <rect x="454" y="290" width="116" height="444" rx="30" fill="#ffffff"/>
+          <rect x="344" y="400" width="336" height="116" rx="30" fill="#ffffff"/>
+          <circle cx="800" cy="512" r="76" fill="#ef4a4a"/>
         </svg>
       </div>
       <div class="brand-text">
@@ -841,18 +839,17 @@
             <p class="view-sub" data-i18n="history.sub">Every verse shown, across every service.</p>
           </div>
         </div>
-        <div class="card glass history-card">
-          <div id="history-summary" class="history-summary"></div>
-          <div class="history-columns">
-            <section>
-              <h3 class="section-title" data-i18n="history.mostShownHeading">Most-shown verses</h3>
-              <div id="history-most-shown" class="history-list"></div>
-            </section>
-            <section>
-              <h3 class="section-title" data-i18n="history.recentServicesHeading">Recent services</h3>
-              <div id="history-recent-services" class="history-list"></div>
-            </section>
-          </div>
+        <!-- Section 170: a KPI strip, then the two lists as their own panels. -->
+        <div id="history-summary" class="history-kpis" aria-live="polite"></div>
+        <div class="history-columns">
+          <section class="card glass history-panel" aria-labelledby="history-most-shown-title">
+            <h3 id="history-most-shown-title" class="section-title" data-i18n="history.mostShownHeading">Most-shown verses</h3>
+            <div id="history-most-shown" class="history-list"></div>
+          </section>
+          <section class="card glass history-panel" aria-labelledby="history-recent-title">
+            <h3 id="history-recent-title" class="section-title" data-i18n="history.recentServicesHeading">Recent services</h3>
+            <div id="history-recent-services" class="history-list"></div>
+          </section>
         </div>
       </div>
 
@@ -1084,6 +1081,8 @@
         <!-- ARCHITECTURE.md section 153: the settings cards grouped by theme, with
              a jump bar. Every card and control keeps its own id; only the order
              and the group wrappers changed. -->
+        <!-- Section 170: side navigation on the left, groups on the right. -->
+        <div class="settings-layout">
         <nav class="settings-jump" data-i18n-aria-label="settingsGroup.jumpLabel" aria-label="Settings sections">
           <button type="button" class="settings-jump-link" data-settings-jump="settings-group-listen" data-i18n="settingsGroup.listen.title">Listening and transcription</button>
           <button type="button" class="settings-jump-link" data-settings-jump="settings-group-bible" data-i18n="settingsGroup.bible.title">Bibles and translations</button>
@@ -1092,6 +1091,7 @@
           <button type="button" class="settings-jump-link" data-settings-jump="settings-group-connections" data-i18n="settingsGroup.connections.title">Connections</button>
           <button type="button" class="settings-jump-link" data-settings-jump="settings-group-maintenance" data-i18n="settingsGroup.maintenance.title">Before the service and upkeep</button>
         </nav>
+        <div class="settings-groups">
 
         <section id="settings-group-listen" class="settings-group" aria-labelledby="settings-group-listen-title">
           <div class="settings-group-head">
@@ -1464,6 +1464,8 @@
             </div>
           </div>
         </section>
+        </div>
+        </div>
       </div>
     </div>
   </main>
@@ -1513,6 +1515,8 @@
   <script src="./brand-accent.js"></script>
   <script src="./parse-reference.js"></script>
   <script src="./reference-format.js"></script>
+  <script src="./history-view.js"></script>
+  <script src="./settings-nav.js"></script>
   <script src="./dashboard.js"></script>
   <script src="./overlay-settings.js"></script>
   <script src="./bible-browser.js"></script>

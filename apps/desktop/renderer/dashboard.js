@@ -718,6 +718,9 @@
   // (the mode toggle) and can never be a pure function.
   const { capitalize, FRENCH_BOOK_NAMES, FRENCH_TRANSLATIONS, rangeSuffix, formatReference, formatBilingualReference } =
     globalThis.ChurchOverlayReferenceFormat
+  // Section 170: the History aggregation and reference keys (history-view.js).
+  const historyModel = globalThis.ChurchOverlayHistory
+  const { referenceKey } = historyModel
 
 
   function currentDisplayMode() {
@@ -4875,16 +4878,8 @@
     button.addEventListener("click", () => showView(button.dataset.view))
   })
 
-  // ARCHITECTURE.md section 153: the Settings jump bar scrolls to a themed
-  // group. Buttons, not hash links, so no in-page navigation ever happens.
-  document.querySelectorAll("[data-settings-jump]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const group = document.getElementById(button.dataset.settingsJump)
-      if (!group) return
-      const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      group.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" })
-    })
-  })
+  // ARCHITECTURE.md section 153/170: the Settings side navigation (jump
+  // buttons and the "you are here" mark) lives in settings-nav.js.
 
   // ARCHITECTURE.md section 79: a persistent, cross-restart record of
   // every verse shown — this view answers "what have I shown across
@@ -4893,11 +4888,6 @@
   // responsibility list-media-cues already uses). Re-fetched every time
   // the view is opened, not cached, so it reflects verses shown since
   // the operator last looked.
-  function localDateKey(timestamp) {
-    const d = new Date(timestamp)
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0")
-  }
-
   // Section 146: the reference payload for remembering/re-showing a verse,
   // carrying the range end when the shown verse IS a range ("Book C:V-E")
   // — recalling "Jean 3:16-18" must re-show the whole range, not silently
@@ -4908,18 +4898,79 @@
       : { book: ref.book, chapter: ref.chapter, verse: ref.verse }
   }
 
-  function referenceKey(ref) {
-    return ref.book + " " + ref.chapter + ":" + ref.verse + (typeof ref.verseEnd === "number" && ref.verseEnd > ref.verse ? "-" + ref.verseEnd : "")
+  let historyRenderToken = 0
+
+  function historyUiIsFrench() {
+    return window.i18n && window.i18n.getLanguage && window.i18n.getLanguage() === "fr"
   }
 
-  let historyRenderToken = 0
+  function historyLabel(reference, translation) {
+    return historyModel.referenceLabel(reference, historyUiIsFrench() || historyModel.isFrenchTranslation(translation))
+  }
+
+  function historyDayLabel(dayKey) {
+    const [y, m, d] = dayKey.split("-").map((n) => Number.parseInt(n, 10))
+    try {
+      return new Intl.DateTimeFormat(historyUiIsFrench() ? "fr-FR" : "en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(y, m - 1, d))
+    } catch {
+      return dayKey
+    }
+  }
+
+  function historyTimeLabel(timestamp) {
+    try {
+      return new Intl.DateTimeFormat(historyUiIsFrench() ? "fr-FR" : "en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(timestamp))
+    } catch {
+      return ""
+    }
+  }
+
+  function historyVerseCount(count) {
+    return count + " " + (count === 1 ? t("history.verseSingular") : t("history.versePlural"))
+  }
+
+  // Section 170: "Prepare" never puts anything on air. It fills the Live
+  // search box and opens the preview, so the operator still presses Show.
+  function prepareFromHistory(label) {
+    showView("live")
+    referenceInput.value = label
+    schedulePreview(label)
+    referenceInput.focus()
+  }
+
+  function historyKpi(label, value, hint) {
+    const tile = document.createElement("div")
+    tile.className = "history-kpi"
+    const v = document.createElement("span")
+    v.className = "history-kpi-value"
+    v.textContent = value
+    const l = document.createElement("span")
+    l.className = "history-kpi-label"
+    l.textContent = label
+    tile.append(v, l)
+    if (hint) {
+      const h = document.createElement("span")
+      h.className = "history-kpi-hint"
+      h.textContent = hint
+      tile.appendChild(h)
+    }
+    return tile
+  }
+
   function renderHistoryView() {
     // A fast double open used to append every row twice when both fetches resolved.
     const token = ++historyRenderToken
-    historySummaryEl.textContent = t("history.loading")
+    historySummaryEl.innerHTML = ""
+    historySummaryEl.setAttribute("aria-busy", "true")
     historyMostShownEl.innerHTML = ""
     historyRecentServicesEl.innerHTML = ""
     // Loading placeholders, replaced as soon as the history arrives.
+    for (let i = 0; i < 4; i++) {
+      const placeholder = document.createElement("div")
+      placeholder.className = "skeleton history-kpi-skeleton"
+      placeholder.setAttribute("aria-hidden", "true")
+      historySummaryEl.appendChild(placeholder)
+    }
     for (const list of [historyMostShownEl, historyRecentServicesEl]) {
       for (let i = 0; i < 4; i++) {
         const placeholder = document.createElement("div")
@@ -4933,65 +4984,120 @@
       .getSessionHistory()
       .then((entries) => {
         if (token !== historyRenderToken) return
+        historySummaryEl.removeAttribute("aria-busy")
+        historySummaryEl.innerHTML = ""
         historyMostShownEl.innerHTML = ""
         historyRecentServicesEl.innerHTML = ""
-        if (entries.length === 0) {
-          historySummaryEl.textContent = t("history.empty")
+        const summary = historyModel.summarizeHistory(entries)
+        if (summary.total === 0) {
+          const empty = document.createElement("p")
+          empty.className = "history-empty history-empty-wide"
+          empty.textContent = t("history.empty")
+          historySummaryEl.appendChild(empty)
           for (const list of [historyMostShownEl, historyRecentServicesEl]) {
-            const empty = document.createElement("p")
-            empty.className = "history-empty"
-            empty.textContent = t("history.emptyColumn")
-            list.appendChild(empty)
+            const column = document.createElement("p")
+            column.className = "history-empty"
+            column.textContent = t("history.emptyColumn")
+            list.appendChild(column)
           }
           return
         }
 
-        const dayCount = new Map()
-        const verseCount = new Map()
-        for (const entry of entries) {
-          const day = localDateKey(entry.timestamp)
-          dayCount.set(day, (dayCount.get(day) || 0) + 1)
-          const key = referenceKey(entry.reference)
-          verseCount.set(key, (verseCount.get(key) || 0) + 1)
-        }
+        const french = historyUiIsFrench()
+        historySummaryEl.append(
+          historyKpi(t("history.kpiVerses"), String(summary.total)),
+          historyKpi(t("history.kpiServices"), String(summary.dayCount)),
+          historyKpi(t("history.kpiBooks"), String(summary.bookCount)),
+          historyKpi(
+            t("history.kpiTopBook"),
+            summary.topBook ? historyModel.bookLabel(summary.topBook.book, french) : "—",
+            summary.topBook ? historyVerseCount(summary.topBook.count) : ""
+          )
+        )
 
-        historySummaryEl.innerHTML =
-          "<strong>" + entries.length + "</strong> " + t("history.versesShownAcross") +
-          " <strong>" + dayCount.size + "</strong> " + (dayCount.size === 1 ? t("history.daySingular") : t("history.dayPlural"))
-
-        const topVerses = Array.from(verseCount.entries())
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 10)
-        for (const [key, count] of topVerses) {
+        const highest = summary.topVerses.length > 0 ? summary.topVerses[0].count : 1
+        summary.topVerses.forEach((verse, index) => {
+          const label = historyLabel(verse.reference, verse.translation)
           const row = document.createElement("div")
-          row.className = "history-row"
-          row.innerHTML = "<span></span><span></span>"
-          row.children[0].textContent = key
-          row.children[1].textContent = "×" + count
+          row.className = "history-verse"
+          const rank = document.createElement("span")
+          rank.className = "history-rank"
+          rank.textContent = String(index + 1)
+          const body = document.createElement("div")
+          body.className = "history-verse-body"
+          const ref = document.createElement("span")
+          ref.className = "history-verse-ref"
+          ref.textContent = label
+          body.appendChild(ref)
+          const text = historyModel.excerpt(verse.text, 96)
+          if (text) {
+            const quote = document.createElement("span")
+            quote.className = "history-verse-text"
+            quote.textContent = text
+            body.appendChild(quote)
+          }
+          const bar = document.createElement("span")
+          bar.className = "history-bar"
+          bar.setAttribute("aria-hidden", "true")
+          const fill = document.createElement("span")
+          fill.style.width = Math.max(6, Math.round((verse.count / highest) * 100)) + "%"
+          bar.appendChild(fill)
+          body.appendChild(bar)
+          const count = document.createElement("span")
+          count.className = "history-count"
+          count.textContent = "×" + verse.count
+          const prepare = document.createElement("button")
+          prepare.type = "button"
+          prepare.className = "btn-secondary btn-small history-prepare"
+          prepare.textContent = t("history.prepare")
+          prepare.title = t("history.prepareHint")
+          prepare.setAttribute("aria-label", t("history.prepareAria", { reference: label }))
+          prepare.addEventListener("click", () => prepareFromHistory(label))
+          row.append(rank, body, count, prepare)
           historyMostShownEl.appendChild(row)
-        }
+        })
 
-        const recentDays = Array.from(dayCount.entries())
-          .sort((a, b) => (a[0] < b[0] ? 1 : -1))
-          .slice(0, 14)
-        for (const [day, count] of recentDays) {
-          const row = document.createElement("div")
-          row.className = "history-row"
-          row.innerHTML = "<span></span><span></span>"
-          row.children[0].textContent = day
-          row.children[1].textContent = count + " " + (count === 1 ? t("history.verseSingular") : t("history.versePlural"))
-          historyRecentServicesEl.appendChild(row)
-        }
+        summary.days.forEach((day, index) => {
+          const details = document.createElement("details")
+          details.className = "history-day"
+          if (index === 0) details.open = true
+          const head = document.createElement("summary")
+          const date = document.createElement("span")
+          date.className = "history-day-date"
+          date.textContent = historyDayLabel(day.day)
+          const count = document.createElement("span")
+          count.className = "history-day-count"
+          count.textContent = historyVerseCount(day.count)
+          head.append(date, count)
+          const list = document.createElement("ol")
+          list.className = "history-day-list"
+          for (const entry of day.entries) {
+            const item = document.createElement("li")
+            const time = document.createElement("time")
+            time.dateTime = new Date(entry.timestamp).toISOString()
+            time.textContent = historyTimeLabel(entry.timestamp)
+            const ref = document.createElement("span")
+            ref.textContent = historyLabel(entry.reference, entry.translation)
+            item.append(time, ref)
+            list.appendChild(item)
+          }
+          details.append(head, list)
+          historyRecentServicesEl.appendChild(details)
+        })
       })
       .catch((err) => {
-        historySummaryEl.textContent = ""
-        if (token === historyRenderToken) {
-          historyMostShownEl.innerHTML = ""
-          historyRecentServicesEl.innerHTML = ""
-        }
+        if (token !== historyRenderToken) return
+        historySummaryEl.removeAttribute("aria-busy")
+        historySummaryEl.innerHTML = ""
+        historyMostShownEl.innerHTML = ""
+        historyRecentServicesEl.innerHTML = ""
         log(t("log.historyLoadFailed", { error: err.message }), "error")
       })
   }
+
+  window.addEventListener("churchoverlay:languagechange", () => {
+    if (viewEls.history && viewEls.history.classList.contains("active")) renderHistoryView()
+  })
 
   window.addEventListener("churchoverlay:viewchange", (event) => {
     if (event.detail.view === "history") renderHistoryView()

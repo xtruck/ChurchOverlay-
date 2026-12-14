@@ -28,7 +28,7 @@ ROOT = HERE.parent.parent
 DETAILED = (HERE / "logo.svg").read_text()
 SMALL = (HERE / "logo-small.svg").read_text()
 
-# Below this size, use the simplified cross-and-book mark to preserve its silhouette.
+# Below this size, use the flat monogram (thicker ring and cross) to keep its silhouette.
 SMALL_BELOW = 64
 
 
