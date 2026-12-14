@@ -7026,6 +7026,17 @@ The owner asked that the local features work straight after installing the app, 
 - Left out for the 8 GB, no-GPU target: Ollama (a local language model needs several GB on its own; AI notes stay on the cloud option), WhisperLiveKit and Argos Translate (Python stacks, heavy beside Parakeet), MediaPipe person cut-out (continuous camera processing competes with OBS for the CPU), transformers.js embeddings (200-400 MB more memory for what section 142.5 already does).
 - Not now, by owner decision or pending a check: DeepFilterNet (licence not identified), Chatterbox (French not confirmed), Grandi NDI (owner will test NDI later), Silero VAD and GTCRN (cheap and available in the shipped runtime, but no measured need yet), Rive, Mediabunny, Tone.js (no feature waiting on them), electron-vite (a build-tool migration with no user-visible gain).
 
+## 166. Start With No Key: the Offline Engine Alone (owner request, 2026-12-14)
+
+The installer ships Parakeet (section 165), yet the first-run screen still refused to continue without a Groq or Deepgram key, and main refused to start services without one. A church that bought the app for "no key, no subscription" could not get past the first screen.
+
+- **Plan.** `planAsr` returns `local-only` when no cloud key is saved; `asrChain` turns it into `["local"]` when the offline engine is ready, or `[]` when it is not. `startServicesNow` throws a clear message on an empty chain (the dashboard shows it as a notice), so a keyless install never runs without an engine.
+- **Which engine.** A keyless configuration always uses the offline engine, whatever the saved on/off toggle says. With no engine saved, the first installed one wins: the bundled Parakeet, then a downloaded Parakeet, whisper.cpp, faster-whisper. An explicit choice is kept.
+- **First run.** `get-startup-status` reports `offlineEngineReady`. When it is true the setup screen says that no key is needed, marks the cloud keys as optional and its button reads "Start ChurchOverlay"; `complete-setup` accepts empty keys only in that case.
+- **Next launches.** A saved keyless configuration starts services when its engine is ready (`canStartTranscription`), the same way a configuration with a key always did.
+- **Status line.** With no key, the provider line reads "Transcribing on this computer (no internet needed)", or says that no engine is available.
+- Cloud keys added later in Settings put the cloud chain back in front, with the offline engine as its backup (section 139 unchanged).
+
 ## 167. Spoken Book Names: a Measured Corpus (owner request, 2026-12-14)
 
 The owner asked for better verse detection, above all the book names a preacher says aloud. Nothing measured that before, so the first step is a corpus with a score, and every fix is judged on it.
