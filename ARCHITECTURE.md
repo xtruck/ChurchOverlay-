@@ -7025,3 +7025,12 @@ The owner asked that the local features work straight after installing the app, 
 - Kept in the app: sherpa-onnx (Parakeet, now shipped), whisper.cpp (light fallback, smaller download), electron-builder (packaging and now the bundled engine). OBS control (section 137) and the offline vector proposer (section 142.5) already cover what obs-websocket-js and transformers.js + sqlite-vec would add.
 - Left out for the 8 GB, no-GPU target: Ollama (a local language model needs several GB on its own; AI notes stay on the cloud option), WhisperLiveKit and Argos Translate (Python stacks, heavy beside Parakeet), MediaPipe person cut-out (continuous camera processing competes with OBS for the CPU), transformers.js embeddings (200-400 MB more memory for what section 142.5 already does).
 - Not now, by owner decision or pending a check: DeepFilterNet (licence not identified), Chatterbox (French not confirmed), Grandi NDI (owner will test NDI later), Silero VAD and GTCRN (cheap and available in the shipped runtime, but no measured need yet), Rive, Mediabunny, Tone.js (no feature waiting on them), electron-vite (a build-tool migration with no user-visible gain).
+
+## 168. Interface Polish From the Live-View Audit (owner request, 2026-12-14)
+
+The owner asked to review the interface. Screenshots of every view (French interface, 1600×960) showed five things an operator meets mid-service:
+- The sidebar "Commandes" button broke inside the word ("Commande / s"). Its label no longer wraps.
+- Settings › Transcription: the three strategy buttons ran out of their card in French. Labels shortened ("En continu", "Par segments", "Hors ligne"); any segmented control now wraps instead of overflowing.
+- The offline keyword search placeholder was cut off ("…mots-clés hc"). Now "Mots-clés (ex. berger)".
+- The status-bar clock read "07:53:15 PM" under a French interface. It now follows the interface language: 24-hour in French. Log times use the same helper.
+- The microphone card stacked nine technical figures (latency, network). Voice, room and gain stay in view; latency and network figures sit under "Détails techniques".
