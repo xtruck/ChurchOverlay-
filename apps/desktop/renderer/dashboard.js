@@ -5322,12 +5322,26 @@
         serviceSummaryEditorEl.style.display = "none"
         setActiveOption(serviceSummaryModeToggleEl, "summaryMode", "preview")
         serviceSummaryPanelEl.style.display = "block"
+        if (result.offline) log(t("serviceSummary.offlineReady"), "sent", { toast: true })
       })
       .catch((err) => log(t("serviceSummary.error", { error: err.message }), "error"))
       .finally(() => {
         generateServiceSummaryBtn.disabled = false
         generateServiceSummaryBtn.textContent = t("serviceSummary.button")
       })
+  })
+
+  // Section 169: the sheet goes to the clipboard as plain text, ready for WhatsApp.
+  const copyServiceSummaryBtn = document.getElementById("copy-service-summary-btn")
+  copyServiceSummaryBtn.addEventListener("click", () => {
+    const text = (serviceSummaryEditorEl.style.display !== "none"
+      ? serviceSummaryEditorEl.value
+      : serviceSummaryResultEl.textContent || "").trim()
+    if (!text) return
+    navigator.clipboard
+      .writeText(text)
+      .then(() => log(t("serviceSummary.copied"), "sent", { toast: true }))
+      .catch((err) => log(err.message, "error"))
   })
 
   exportServiceSummaryPdfBtn.addEventListener("click", () => {

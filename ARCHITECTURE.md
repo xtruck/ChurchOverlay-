@@ -7025,3 +7025,14 @@ The owner asked that the local features work straight after installing the app, 
 - Kept in the app: sherpa-onnx (Parakeet, now shipped), whisper.cpp (light fallback, smaller download), electron-builder (packaging and now the bundled engine). OBS control (section 137) and the offline vector proposer (section 142.5) already cover what obs-websocket-js and transformers.js + sqlite-vec would add.
 - Left out for the 8 GB, no-GPU target: Ollama (a local language model needs several GB on its own; AI notes stay on the cloud option), WhisperLiveKit and Argos Translate (Python stacks, heavy beside Parakeet), MediaPipe person cut-out (continuous camera processing competes with OBS for the CPU), transformers.js embeddings (200-400 MB more memory for what section 142.5 already does).
 - Not now, by owner decision or pending a check: DeepFilterNet (licence not identified), Chatterbox (French not confirmed), Grandi NDI (owner will test NDI later), Silero VAD and GTCRN (cheap and available in the shipped runtime, but no measured need yet), Rive, Mediabunny, Tone.js (no feature waiting on them), electron-vite (a build-tool migration with no user-visible gain).
+
+## 169. The Service Sheet, Offline (owner request, 2026-12-14)
+
+The owner asked for something new, not only fixes, for an app that must work on an 8 GB PC with no GPU and no key. The service summary (section 93) needed a Groq key and returned an error without one. With no key, "Générer le résumé du service" now builds a service sheet on the computer itself, from the verses actually shown (SessionRecorder), and sends nothing anywhere.
+- Passages in the order they were first shown, with the 24-hour time; consecutive verses join ("Jean 3:16-17"); a passage shown again says how many times.
+- A short excerpt of each passage, cut on a word.
+- "Mots qui reviennent": words found in at least two different passages, French and English common words left out. A single long reading cannot fill the list.
+- "Lecture pour la semaine": one chapter a day from the chapters the sermon used, never padded past what was read.
+- "Copier le texte" puts the sheet on the clipboard as plain text, ready to paste in WhatsApp or an email; the existing PDF export works on it too.
+- It reads no speech transcript: the owner set the transcript log aside (2026-12-13), so the sheet only uses what was put on screen.
+- Code: `apps/server/ai/offline-service-sheet.ts` (pure, tested); its French book table is guarded equal to `reference-format.js` by its test. With a Groq key the AI summary is unchanged.
