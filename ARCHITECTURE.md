@@ -7026,6 +7026,42 @@ The owner asked that the local features work straight after installing the app, 
 - Left out for the 8 GB, no-GPU target: Ollama (a local language model needs several GB on its own; AI notes stay on the cloud option), WhisperLiveKit and Argos Translate (Python stacks, heavy beside Parakeet), MediaPipe person cut-out (continuous camera processing competes with OBS for the CPU), transformers.js embeddings (200-400 MB more memory for what section 142.5 already does).
 - Not now, by owner decision or pending a check: DeepFilterNet (licence not identified), Chatterbox (French not confirmed), Grandi NDI (owner will test NDI later), Silero VAD and GTCRN (cheap and available in the shipped runtime, but no measured need yet), Rive, Mediabunny, Tone.js (no feature waiting on them), electron-vite (a build-tool migration with no user-visible gain).
 
+## 166. Start With No Key: the Offline Engine Alone (owner request, 2026-12-14)
+
+The installer ships Parakeet (section 165), yet the first-run screen still refused to continue without a Groq or Deepgram key, and main refused to start services without one. A church that bought the app for "no key, no subscription" could not get past the first screen.
+
+- **Plan.** `planAsr` returns `local-only` when no cloud key is saved; `asrChain` turns it into `["local"]` when the offline engine is ready, or `[]` when it is not. `startServicesNow` throws a clear message on an empty chain (the dashboard shows it as a notice), so a keyless install never runs without an engine.
+- **Which engine.** A keyless configuration always uses the offline engine, whatever the saved on/off toggle says. With no engine saved, the first installed one wins: the bundled Parakeet, then a downloaded Parakeet, whisper.cpp, faster-whisper. An explicit choice is kept.
+- **First run.** `get-startup-status` reports `offlineEngineReady`. When it is true the setup screen says that no key is needed, marks the cloud keys as optional and its button reads "Start ChurchOverlay"; `complete-setup` accepts empty keys only in that case.
+- **Next launches.** A saved keyless configuration starts services when its engine is ready (`canStartTranscription`), the same way a configuration with a key always did.
+- **Status line.** With no key, the provider line reads "Transcribing on this computer (no internet needed)", or says that no engine is available.
+- Cloud keys added later in Settings put the cloud chain back in front, with the offline engine as its backup (section 139 unchanged).
+
+## 167. Spoken Book Names: a Measured Corpus (owner request, 2026-12-14)
+
+The owner asked for better verse detection, above all the book names a preacher says aloud. Nothing measured that before, so the first step is a corpus with a score, and every fix is judged on it.
+
+### 167.1 The corpus
+- `apps/server/detector/book-detection-corpus.ts`, scored by `scripts/book-detection-eval.ts` (`npx tsc && node dist/scripts/book-detection-eval.js --failures`) and held by `book-detection-corpus.test.ts`.
+- Generated cases for all 66 books (Louis Segond names): formal French (three forms), no accents, numbers in words, numbered books with every ordinal, English titles. Hand-written spoken cases ("oral"): singular and plural slips, "lettre aux…", other French names, speech-engine splits, single-chapter books. A control set ("controle") written after the fixes and never tuned against. Eighteen ordinary sentences that must detect nothing.
+- A case counts only when the first catalog reference found is the expected book, chapter and verse.
+
+### 167.2 Before and after (same 586 cases, 18 negative sentences)
+| Group | Before | After |
+|---|---|---|
+| All cases | 563/586 (96.1 %) | 586/586 (100 %) |
+| Spoken ("oral") | 40/62 (64.5 %) | 62/62 |
+| Control (not tuned) | 19/20 | 20/20 |
+| False positives | 0/18 | 0/18 |
+
+The spoken group was written to find the misses, so its 100 % says the listed slips are fixed, not that every slip is. The control set is the fairer number; new misses go into the spoken group and fresh control cases get written.
+
+### 167.3 What changed
+- Aliases for singular slips on plural titles (Romain, Hébreu, Galate, Juge, Acte), plural slips on singular titles (Genèses, Exodes, Lévitiques, Deutéronomes) and other names (Qohélet, Aggé, Ozée, Jérémi). The four that are everyday words (romain, juge, acte, hébreu) are excluded from the compact "book N M" form, so "le juge 3 et le témoin 4" stays silent.
+- Ordinals before a singular numbered book ("première Corinthien", "deuxième Chronique", "première Thessalonicien") now become the volume number, as the plural forms already did.
+- Single-chapter books quoted by verse alone ("Philémon verset 6", "Jude verset 24", "Abdias verset 15", "troisième Jean verset 2") get chapter 1, only when the verse keyword follows the name directly.
+- Names the speech engine cut in two are joined back: "Philippe yen", "Éphé siens", "Thessalo niciens".
+
 ## 168. Interface Polish From the Live-View Audit (owner request, 2026-12-14)
 
 The owner asked to review the interface. Screenshots of every view (French interface, 1600×960) showed five things an operator meets mid-service:

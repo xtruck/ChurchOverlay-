@@ -224,7 +224,7 @@ export function compactFormFollowedByNonReferenceWord(text: string, matchEnd: nu
 
 // Book aliases that are also everyday words with numbers after them ("un grand
 // nombre 12 14 personnes"): accepted only with "verset"/"chapitre" or a colon.
-export const COMPACT_FORM_EXCLUDED_WORDS = new Set(["nombre"])
+export const COMPACT_FORM_EXCLUDED_WORDS = new Set(["nombre", "romain", "juge", "acte", "hebreu"])
 
 /** Words an operator approved as mis-hearings of a book name (see learned-aliases.ts). Read at detect time, so approvals apply live. */
 export interface LearnedAliasLookup {
@@ -669,6 +669,27 @@ export const PHONETIC_BOOK_ALIASES: Readonly<Record<string, string>> = nullProto
   // common everyday English mis-pluralization of this book's actual,
   // singular title.
   revelations: "revelation",
+  // Spoken-name corpus (ARCHITECTURE.md section 167): singular slips a preacher
+  // or the ASR makes on books whose French title is plural ("Romain 8 verset
+  // 28", "Acte 2 verset 38"), the reverse plural slip on singular titles
+  // ("Genèses", "Exodes"), and other French names for the same book (Qohélet
+  // for Ecclésiaste, the Darby spellings Aggé / Osée heard as "Ozée", and the
+  // truncated "Jérémi"). Everyday words among them (romain, juge, acte,
+  // hebreu) are also in COMPACT_FORM_EXCLUDED_WORDS, so they only count with
+  // an explicit chapter/verse form, never as "le juge 3 fois".
+  romain: "romans",
+  hebreu: "hebrews",
+  galate: "galatians",
+  juge: "judges",
+  acte: "acts",
+  qohelet: "ecclesiastes",
+  agge: "haggai",
+  jeremi: "jeremiah",
+  ozee: "hosea",
+  geneses: "genesis",
+  exodes: "exodus",
+  levitiques: "leviticus",
+  deuteronomes: "deuteronomy",
 })
 
 /**
