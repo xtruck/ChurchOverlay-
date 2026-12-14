@@ -69,9 +69,19 @@
         </div>
       </div>
       <h2 data-i18n="setup.title">Set up ChurchOverlay</h2>
-      <p data-i18n="setup.description">Enter your Groq API key to start transcribing. It's encrypted and stored locally — this only needs to be done once.</p>
+      <p id="setup-description" data-i18n="setup.description">Enter your Groq API key to start transcribing. It's encrypted and stored locally — this only needs to be done once.</p>
+
+      <!-- Section 166: shown when the offline engine is installed, so a church can start with no key at all. -->
+      <div id="setup-offline-ready" class="setup-offline-ready" role="note" style="display: none">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v10"/><path d="M8 9a4 4 0 0 0 8 0"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+        <div>
+          <strong data-i18n="setup.offlineReady.title">No key needed to start</strong>
+          <p data-i18n="setup.offlineReady.body">The transcription engine is installed on this computer: ChurchOverlay listens and finds verses without internet and without any key.</p>
+        </div>
+      </div>
 
       <div class="setup-section">
+        <p id="setup-keys-optional" class="setup-keys-optional" style="display: none" data-i18n="setup.keysOptional">Cloud keys (optional): verses appear a little faster when the internet is good.</p>
         <label for="setup-groq-key" data-i18n="setup.groqKeyLabel">Groq API key</label>
         <input id="setup-groq-key" type="password" placeholder="gsk_…" autocomplete="off" />
         <label for="setup-deepgram-key" data-i18n="setup.deepgramKeyLabel">Deepgram API key (fastest display)</label>
@@ -403,6 +413,10 @@
                 <div class="mic-stat"><div class="mic-stat-label" data-i18n="micHealth.noise">Room</div><div id="mic-stat-noise" class="mic-stat-value">–</div></div>
                 <div class="mic-stat"><div class="mic-stat-label" data-i18n="micHealth.gain">Gain</div><div id="mic-stat-gain" class="mic-stat-value">–</div></div>
               </div>
+              <!-- Section 168: the latency figures help a technician, not the
+                   operator mid-service, so they sit behind a disclosure. -->
+              <details id="mic-tech-details" class="mic-tech-details">
+              <summary data-i18n="mic.techDetails">Technical details</summary>
               <div class="latency-title" data-i18n="latency.title">Transcript → screen</div>
               <div class="mic-stats" title="" data-i18n-title="latency.hint">
                 <div class="mic-stat"><div class="mic-stat-label" data-i18n="latency.last">Last</div><div id="latency-last" class="mic-stat-value">–</div></div>
@@ -415,6 +429,7 @@
                 <div class="mic-stat"><div class="mic-stat-label" data-i18n="latency.wsRoundtrip">Roundtrip</div><div id="ws-latency-roundtrip" class="mic-stat-value">–</div></div>
                 <div class="mic-stat"><div class="mic-stat-label" data-i18n="latency.wsQuality">Quality</div><div id="ws-latency-quality" class="mic-stat-value">–</div></div>
               </div>
+              </details>
               <label class="switch-row" for="auto-gain-toggle">
                 <span data-i18n="micHealth.autoGain">Automatic gain</span>
                 <input id="auto-gain-toggle" type="checkbox" class="switch" checked />

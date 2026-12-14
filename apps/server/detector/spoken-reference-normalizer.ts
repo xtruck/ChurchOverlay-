@@ -66,6 +66,13 @@ const MULTI_WORD_BOOKS: ReadonlyArray<readonly [RegExp, string]> = [
   // Matched on the raw (accented) text, hence the explicit [oô].
   [/\bactes\s+des\s+ap[oô]tres\b/giu, "Actes"],
   [/\bapocalypse\s+de\s+(?:saint\s+|st\.?\s+)?jean\b/giu, "Apocalypse"],
+  // Book names the ASR cut in two (spoken-name corpus, ARCHITECTURE.md
+  // section 167): "Philippe yen" for Philippiens, "Éphé siens" for
+  // Éphésiens, "Thessalo niciens" for Thessaloniciens. Each split is two
+  // fragments that never sit side by side in ordinary French.
+  [/\bphilipp?e\s+yens?\b/giu, "Philippiens"],
+  [/(?<!\p{L})[eé]ph[eé]\s+siens(?!\p{L})/giu, "Éphésiens"],
+  [/\bthessalo\s+niciens\b/giu, "Thessaloniciens"],
 ]
 
 const UNITS: Readonly<Record<string, number>> = nullProto({
@@ -181,7 +188,7 @@ function rewriteNumberWords(text: string, isBookWord?: (word: string) => boolean
  * "wait a second, John 3:16" is never read as 2 John.
  */
 const NUMBERED_BOOKS =
-  "(?:samuel|rois|kings|chroniques|chronicles|corinthiens|corinthians|corentin|corentien|corretien|corretine|corintien|thessaloniciens|thessalonians|timothee|timothy|pierre|peter|jean|john)"
+  "(?:samuel|rois|kings|chroniques|chronique|chronicles|corinthiens|corinthien|corinthians|corentin|corentien|corretien|corretine|corintien|thessaloniciens|thessalonicien|thessalonians|timothee|timothy|pierre|peter|jean|john)"
 
 const ORDINALS_PATTERN = new RegExp(
   `(?<![\\p{L}\\d])([\\p{L}\\d]+)\\s+(?:${EPISTLE_WORDS}\\s+(?:${LINK_WORDS}\\s*)?)?(?=${NUMBERED_BOOKS}(?![\\p{L}]))`,
@@ -238,7 +245,7 @@ const CARDINAL_VOLUMES: Readonly<Record<string, string>> = nullProto({
 
 /** Books that only exist in numbered volumes, so "un <book>" can only mean volume 1. */
 const VOLUME_ONLY_BOOKS =
-  "(?:samuel|rois|kings|chroniques|chronicles|corinthiens|corinthians|corentin|corentien|corretien|corretine|corintien|thessaloniciens|thessalonians|timothee|timothy)"
+  "(?:samuel|rois|kings|chroniques|chronique|chronicles|corinthiens|corinthien|corinthians|corentin|corentien|corretien|corretine|corintien|thessaloniciens|thessalonicien|thessalonians|timothee|timothy)"
 
 const CARDINAL_VOLUME_PATTERN = new RegExp(
   `(?<![\\p{L}\\d])(?:(deux|two|trois|three)\\s+(?=${NUMBERED_BOOKS}(?![\\p{L}]))|(un|une|one)\\s+(?=${VOLUME_ONLY_BOOKS}(?![\\p{L}])))`,
@@ -408,6 +415,17 @@ function rewritePositionOrdinals(text: string): string {
 }
 
 /**
+ * Books with a single chapter are quoted by verse alone: "Philémon verset 6",
+ * "Jude verset 24", "Abdias verset 15", "deuxième Jean verset 3". Every
+ * pattern needs a chapter, so these were missed (spoken-name corpus,
+ * ARCHITECTURE.md section 167). The chapter "1" is inserted only when the
+ * verse keyword follows the book name directly, so "Jude 1 verset 24" and
+ * "Philémon chapitre 1 verset 6" are untouched.
+ */
+const SINGLE_CHAPTER_VERSE_ONLY =
+  /(?<![\p{L}\d])((?:[23]\s+(?:jean|john)|phil[eé]mon|philemon|jude|abdias|obadiah))\s+(?=(?:versets?|verses?)\s+\d)/giu
+
+/**
  * @param isBookWord optional: lets number words directly after a book name
  * ("Romains huit vingt-huit") be read as numbers. Injected rather than
  * imported to keep this module free of catalog knowledge and import cycles.
@@ -422,5 +440,6 @@ export function normalizeSpokenReferences(text: string, isBookWord?: (word: stri
   // "v." / "v" between two numbers is the written abbreviation of verset/verse.
   result = result.replace(/(\d)\s*[,]?\s+v\.?\s*(?=\d)/giu, "$1 verset ")
   result = rewriteNumberWords(result, isBookWord)
+  result = result.replace(SINGLE_CHAPTER_VERSE_ONLY, "$1 1 ")
   return result
 }

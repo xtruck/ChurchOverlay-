@@ -619,7 +619,7 @@
     line.className = "log-line" + (kind ? " event-" + kind : "")
     const time = document.createElement("span")
     time.className = "log-time"
-    time.textContent = new Date().toLocaleTimeString()
+    time.textContent = clockTime(new Date())
     const body = document.createElement("span")
     body.className = "log-text"
     body.textContent = text
@@ -696,7 +696,7 @@
     entry.className = "sermon-notes-entry"
     const time = document.createElement("div")
     time.className = "sermon-notes-time"
-    time.textContent = new Date().toLocaleTimeString()
+    time.textContent = clockTime(new Date())
     const body = document.createElement("div")
     body.className = "sermon-notes-text"
     body.textContent = text
@@ -1827,7 +1827,7 @@
     else if (aiTesting) key = "ai.status.testing"
     else if (aiTestResult && aiTestResult.ok) {
       key = "ai.status.working"
-      params = { time: aiTestResult.at.toLocaleTimeString() }
+      params = { time: clockTime(aiTestResult.at) }
     } else if (aiTestResult && !aiTestResult.ok) key = AI_FAILURE_KEYS[aiTestResult.reason] || "ai.status.failed"
     else if (aiHelpersStatus.state !== "ok") key = AI_FAILURE_KEYS[aiHelpersStatus.reason] || "ai.status.paused"
     aiStatusLineEl.textContent = t(key, params)
@@ -1933,7 +1933,10 @@
     else if (!asrStatus.hasGroq) provider = t("asrSettings.providerDeepgram")
     else provider = asrStatus.strategy === "batch-first" ? t("asrSettings.providerBatchFirst") : t("asrSettings.providerStreamingFirst")
     // The provider line names what is really carrying audio: local first only while it is ready.
-    if (offlineFirst && localReady) provider = t("asrSettings.providerOfflineFirst")
+    if (!asrStatus.hasGroq && !asrStatus.hasDeepgram) {
+      // Section 166: a keyless install transcribes on this computer only.
+      provider = localReady ? t("asrSettings.providerOfflineOnly") : t("asrSettings.providerNone")
+    } else if (offlineFirst && localReady) provider = t("asrSettings.providerOfflineFirst")
     else if (localReady) provider += t("asrSettings.plusOffline")
     asrProviderLineEl.textContent = provider
     statusbarAsrTextEl.textContent = provider
@@ -4308,6 +4311,12 @@
   })
 
   // ---- Header clock and on-air timer ---------------------------------------
+  // Section 168: French services read a 24-hour clock ("19:53:15"), not the
+  // system's 12-hour "07:53:15 PM". Follows the interface language.
+  function clockTime(date) {
+    const french = window.i18n && window.i18n.getLanguage && window.i18n.getLanguage() === "fr"
+    return date.toLocaleTimeString(french ? "fr-FR" : [], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: french ? false : undefined })
+  }
   const headerClockEl = document.getElementById("header-clock")
   const onAirTimerEl = document.getElementById("on-air-timer")
   function formatElapsed(ms) {
@@ -4318,7 +4327,7 @@
   }
   function renderClocks() {
     const now = new Date()
-    headerClockEl.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    headerClockEl.textContent = clockTime(now)
     onAirTimerEl.textContent = onAirSince === null ? "" : formatElapsed(now.getTime() - onAirSince)
   }
   setInterval(renderClocks, 1000)
@@ -5574,10 +5583,23 @@
     setupAccentColorEl.value = DEFAULT_ACCENT_COLOR
   })
 
+  // Section 166: true when the startup status reports an installed offline engine.
+  let setupOfflineEngineReady = false
+  function renderSetupOfflineEngine(ready) {
+    setupOfflineEngineReady = ready === true
+    document.getElementById("setup-offline-ready").style.display = setupOfflineEngineReady ? "flex" : "none"
+    document.getElementById("setup-keys-optional").style.display = setupOfflineEngineReady ? "block" : "none"
+    const descriptionEl = document.getElementById("setup-description")
+    descriptionEl.dataset.i18n = setupOfflineEngineReady ? "setup.descriptionOffline" : "setup.description"
+    descriptionEl.textContent = t(descriptionEl.dataset.i18n)
+    setupSaveBtn.dataset.i18n = setupOfflineEngineReady ? "setup.startButton" : "setup.saveButton"
+    setupSaveBtn.textContent = t(setupSaveBtn.dataset.i18n)
+  }
+
   setupSaveBtn.addEventListener("click", () => {
     const apiKey = setupKeyInput.value.trim()
     const deepgramApiKey = setupDeepgramKeyInput.value.trim()
-    if (!apiKey && !deepgramApiKey) {
+    if (!apiKey && !deepgramApiKey && !setupOfflineEngineReady) {
       setSetupError(t("setup.enterKeyError"))
       return
     }
@@ -5625,7 +5647,7 @@
       .catch((err) => {
         setSetupError(err.message)
         setupSaveBtn.disabled = false
-        setupSaveBtn.textContent = t("setup.saveButton")
+        setupSaveBtn.textContent = t(setupSaveBtn.dataset.i18n || "setup.saveButton")
       })
   })
 
@@ -5952,6 +5974,7 @@
         showAppShell()
         connect(status.port, status.token)
       } else {
+        renderSetupOfflineEngine(status.offlineEngineReady)
         if (status.organizationName) setupOrganizationNameEl.value = status.organizationName
         if (status.accentColor) setupAccentColorEl.value = status.accentColor
         if (["english", "french", "bilingual"].includes(status.suggestedDisplayMode)) {

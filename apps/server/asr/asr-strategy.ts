@@ -22,6 +22,7 @@ export const ASR_STRATEGIES: readonly AsrStrategy[] = ["batch-first", "streaming
 export type CloudAsrStrategy = "batch-first" | "streaming-first"
 
 export type AsrPlan =
+  | { readonly kind: "local-only" }
   | { readonly kind: "groq-only" }
   | { readonly kind: "deepgram-only" }
   | { readonly kind: "failover"; readonly primary: "groq" | "deepgram"; readonly strategy: CloudAsrStrategy }
@@ -36,7 +37,9 @@ export type AsrPlanInput = {
 export function planAsr(input: AsrPlanInput): AsrPlan {
   const hasGroq = Boolean(input.groqApiKey?.trim())
   const hasDeepgram = Boolean(input.deepgramApiKey?.trim())
-  if (!hasGroq && !hasDeepgram) throw new Error("A Groq or Deepgram API key is required.")
+  // Section 166: no cloud key at all means the offline engine carries every
+  // sentence. Whether it is actually ready is checked by asrChain's caller.
+  if (!hasGroq && !hasDeepgram) return { kind: "local-only" }
   if (!hasDeepgram) return { kind: "groq-only" }
   if (!hasGroq) return { kind: "deepgram-only" }
   // offline-first does not change the cloud order: it is streaming-first behind the local engine.
@@ -56,6 +59,8 @@ export type AsrProviderId = "groq" | "deepgram" | "local"
  * leaves the cloud-first order, and the caller reports that.
  */
 export function asrChain(plan: AsrPlan, localAvailable: boolean, offlineFirst = false): AsrProviderId[] {
+  // Keyless install (section 166): the local engine is the whole chain, or there is none.
+  if (plan.kind === "local-only") return localAvailable ? ["local"] : []
   const chain: AsrProviderId[] =
     plan.kind === "groq-only"
       ? ["groq"]
@@ -80,4 +85,20 @@ export function deepgramLanguageFor(mode: "english" | "french" | "bilingual"): "
   // verified) instead of forcing French onto English speech.
   if (mode === "bilingual") return "multi"
   return mode === "english" ? "en" : "fr"
+}
+
+/** True when the saved keys leave nothing but the offline engine to transcribe (section 166). */
+export function isKeylessConfig(input: { readonly groqApiKey?: string; readonly deepgramApiKey?: string }): boolean {
+  return !input.groqApiKey?.trim() && !input.deepgramApiKey?.trim()
+}
+
+/**
+ * Whether a saved configuration can start transcription at all: any cloud key
+ * does, and a keyless one only when the offline engine is installed and ready.
+ */
+export function canStartTranscription(
+  input: { readonly groqApiKey?: string; readonly deepgramApiKey?: string },
+  localReady: boolean
+): boolean {
+  return !isKeylessConfig(input) || localReady
 }

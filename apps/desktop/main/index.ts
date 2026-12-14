@@ -41,7 +41,7 @@ import { ServiceExtrasGenerator, buildServiceNotesMarkdown, type ServiceExtras }
 import { buildOfflineServiceSheet } from "../../server/ai/offline-service-sheet"
 import { isAiFeature, type AiFeature, type AiFeatureFlags } from "../../server/ai/ai-features"
 import { FailoverAsrProvider } from "../../server/asr/failover-provider"
-import { ASR_STRATEGIES, asrChain, deepgramLanguageFor, planAsr, type AsrProviderId, type AsrStrategy } from "../../server/asr/asr-strategy"
+import { ASR_STRATEGIES, asrChain, canStartTranscription, deepgramLanguageFor, isKeylessConfig, planAsr, type AsrProviderId, type AsrStrategy } from "../../server/asr/asr-strategy"
 import { LocalWhisperProvider } from "../../server/asr/local-whisper-provider"
 import { WhisperServerProcess, localEngineThreads, watchSystemResume } from "../../server/asr/local-whisper-server"
 import { LocalAsrInstaller, LOCAL_MODELS, type LocalAsrInstallState, type LocalModelId } from "./local-asr-installer"
@@ -692,7 +692,7 @@ async function startServicesNow(config: AppConfig): Promise<StartedServices> {
   // Offline last resort, only when the operator enabled it AND the engine
   // is actually installed — never a surprise download at service start.
   // Section 165: the installer ships Parakeet; an unset choice uses it on a PC with room for it.
-  const resolvedLocal = await resolveLocalEngineFor(config)
+  const resolvedLocal = await resolveLocalEngineForStart(config)
   const localModel: LocalModelId = resolvedLocal.model
   const localEngine: LocalEngine = resolvedLocal.engine
   // Section 139. When the engine carries every sentence it is limited to half the
@@ -750,6 +750,8 @@ async function startServicesNow(config: AppConfig): Promise<StartedServices> {
     })
   }
   const chain = asrChain(plan, localAsr !== null, offlineFirst)
+  // Section 166: a keyless install has nothing to fall back on when the offline engine is not ready.
+  if (chain.length === 0) throw new Error(NO_TRANSCRIPTION_ENGINE_MESSAGE)
   // SF-19: nothing can take over after Deepgram when it is the last link: let it reopen its own socket.
   deepgramAsr?.setReconnectOnClose(chain[chain.length - 1] === "deepgram")
   const providers: Record<AsrProviderId, GroqProvider | DeepgramProvider | LocalWhisperProvider | null> = {
@@ -1339,6 +1341,8 @@ ipcMain.handle("get-startup-status", async () => {
   return {
     ready: false,
     uiLanguage,
+    // Section 166: the setup screen offers to start without any key when this is true.
+    offlineEngineReady: await offlineEngineReadyFor({}),
     // Only a suggestion for the setup screen's verse-language choice.
     ...(hasSavedConfig ? {} : { suggestedDisplayMode: defaultDisplayModeForUiLanguage(uiLanguage) }),
     ndi: { state: "disabled" as const },
@@ -1429,6 +1433,47 @@ async function getParakeetInstaller(): Promise<ParakeetInstaller> {
 
 async function resolveLocalEngineFor(config: Pick<AppConfig, "localAsrEnabled" | "localAsrEngine" | "localAsrModel">): Promise<ResolvedLocalEngine> {
   return resolveLocalEngine(config, { bundledReady: await bundledParakeetReady(), totalMemBytes: totalmem() })
+}
+
+/** Shown when a keyless install has no ready offline engine (section 166). */
+const NO_TRANSCRIPTION_ENGINE_MESSAGE =
+  "No transcription engine is available: add a Groq or Deepgram key, or install the offline engine in Settings."
+
+type LocalEngineChoice = Pick<AppConfig, "localAsrEnabled" | "localAsrEngine" | "localAsrModel" | "groqApiKey" | "deepgramApiKey">
+
+/**
+ * Section 166: the offline engine a configuration can use right now. An
+ * explicit engine choice is kept; with none saved, the first installed engine
+ * wins (the bundled one first), so a church that downloaded Parakeet or a
+ * Whisper model earlier is not sent to a download it does not need.
+ */
+async function readyLocalEngineFor(config: Pick<AppConfig, "localAsrEngine" | "localAsrModel">): Promise<ResolvedLocalEngine | null> {
+  const resolved = await resolveLocalEngineFor({ ...config, localAsrEnabled: true })
+  const candidates: LocalEngine[] = config.localAsrEngine
+    ? [resolved.engine]
+    : [...new Set<LocalEngine>([resolved.engine, "parakeet", "whisper.cpp", "faster-whisper"])]
+  for (const engine of candidates) {
+    try {
+      if ((await getLocalEngineStatus(engine, resolved.model)).state === "ready") return { ...resolved, engine }
+    } catch (err) {
+      logger.warn({ component: "main", event: "local-engine.status-failed", error: err instanceof Error ? err.message : String(err), metadata: { engine } })
+    }
+  }
+  return null
+}
+
+/** True when an offline engine is installed and ready for this configuration (no download needed). */
+async function offlineEngineReadyFor(config: Pick<AppConfig, "localAsrEngine" | "localAsrModel">): Promise<boolean> {
+  return (await readyLocalEngineFor(config)) !== null
+}
+
+/**
+ * Section 166: with no cloud key the offline engine is the only way to
+ * transcribe, so it is used whatever the saved on/off toggle says.
+ */
+async function resolveLocalEngineForStart(config: LocalEngineChoice): Promise<ResolvedLocalEngine> {
+  if (!isKeylessConfig(config)) return resolveLocalEngineFor(config)
+  return (await readyLocalEngineFor(config)) ?? { ...(await resolveLocalEngineFor(config)), enabled: true }
 }
 
 function toModelId(value: unknown): LocalModelId {
@@ -2049,8 +2094,9 @@ ipcMain.handle("complete-setup", async (_event, payload: unknown) => {
   const groqApiKey = String(payloadObject.groqApiKey ?? "").trim()
   const deepgramApiKey = String(payloadObject.deepgramApiKey ?? "").trim()
   const anthropicApiKey = String(payloadObject.anthropicApiKey ?? "").trim()
-  if (!groqApiKey && !deepgramApiKey) {
-    throw new Error("A Groq or Deepgram API key is required.")
+  // Section 166: keys are optional when the offline engine is installed (the installer ships it).
+  if (!groqApiKey && !deepgramApiKey && !(await offlineEngineReadyFor({}))) {
+    throw new Error(NO_TRANSCRIPTION_ENGINE_MESSAGE)
   }
 
   // ARCHITECTURE.md section 63.2/63.5: both default to the existing
@@ -3229,7 +3275,8 @@ app.whenReady().then(async () => {
 
   try {
     const existing = await configStore.load()
-    if (existing && (existing.groqApiKey || existing.deepgramApiKey)) {
+    // Section 166: a keyless install starts too, as long as its offline engine is ready.
+    if (existing && canStartTranscription(existing, isKeylessConfig(existing) ? await offlineEngineReadyFor(existing) : true)) {
       await startServices(existing)
     }
   } catch (err) {
