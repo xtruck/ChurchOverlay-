@@ -1,40 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <title>ChurchOverlay</title>
-  <!-- Open scripture beneath a warm cross, with a restrained live tally light. -->
+  <!-- Monogram (ARCHITECTURE.md section 170): the C of Church, an open gold ring around a white cross; the live light sits in the opening. -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#243a57"/>
-      <stop offset="1" stop-color="#0b1421"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b2f36"/>
+      <stop offset="1" stop-color="#0d0f12"/>
     </linearGradient>
-    <radialGradient id="halo" gradientUnits="userSpaceOnUse" cx="512" cy="370" r="450">
-      <stop offset="0" stop-color="#e6c27a" stop-opacity=".24"/>
-      <stop offset="1" stop-color="#e6c27a" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="0" y1="160" x2="0" y2="540">
-      <stop offset="0" stop-color="#ffe09a"/>
-      <stop offset="1" stop-color="#d99a35"/>
-    </linearGradient>
-    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff9ed"/>
-      <stop offset="1" stop-color="#e8dcc4"/>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe3a1"/>
+      <stop offset=".55" stop-color="#f0b24a"/>
+      <stop offset="1" stop-color="#c9822a"/>
     </linearGradient>
   </defs>
   <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
-  <rect width="1024" height="1024" rx="228" fill="url(#halo)"/>
   <rect id="edge" x="4" y="4" width="1016" height="1016" rx="224" fill="none" stroke="#ffffff" stroke-opacity=".12" stroke-width="8"/>
-  <circle cx="812" cy="190" r="61" fill="#ef6262" fill-opacity=".14"/>
-  <circle cx="812" cy="190" r="35" fill="#f05a5a"/>
-  <g fill="url(#gold)">
-    <rect x="464" y="154" width="96" height="382" rx="29"/>
-    <rect x="332" y="268" width="360" height="96" rx="29"/>
+  <path d="M760 330A300 300 0 1 0 760 694" fill="none" stroke="url(#gold)" stroke-width="96" stroke-linecap="round"/>
+  <g fill="#ffffff">
+    <rect x="468" y="300" width="88" height="424" rx="26"/>
+    <rect x="364" y="410" width="296" height="88" rx="26"/>
   </g>
-  <path d="M512 631C410 564 284 564 168 611v216c119-37 241-27 344 43 103-70 225-80 344-43V611c-116-47-242-47-344 20Z" fill="#07111e" fill-opacity=".42" transform="translate(0 12)"/>
-  <path d="M512 620c-102-66-228-66-344-20v216c119-37 241-27 344 43 103-70 225-80 344-43V600c-116-46-242-46-344 20Z" fill="url(#paper)" stroke="#d6b976" stroke-width="10" stroke-linejoin="round"/>
-  <path d="M512 625v228" fill="none" stroke="#d5b76e" stroke-width="9" stroke-linecap="round"/>
-  <g fill="none" stroke="#87909a" stroke-linecap="round" stroke-width="10" opacity=".6">
-    <path d="M226 657c72-21 146-17 220 14"/>
-    <path d="M226 707c72-21 146-17 220 14"/>
-    <path d="M578 671c74-31 148-35 220-14"/>
-    <path d="M578 721c74-31 148-35 220-14"/>
-  </g>
+  <circle cx="790" cy="512" r="58" fill="#ef4a4a"/>
+  <circle cx="790" cy="512" r="96" fill="#ef4a4a" fill-opacity=".18"/>
 </svg>
